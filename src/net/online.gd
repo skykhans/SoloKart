@@ -1,7 +1,6 @@
 extends Node
 const Client = preload("res://src/net/client.gd")
 const ACTIONS := {
-	"快速匹配": "quick",
 	"排位匹配": "ranked",
 	"创建房间": "create",
 	"加入房间": "join",
@@ -16,7 +15,6 @@ const ACTIONS := {
 	"移出房间": "kick_room",
 	"离开房间": "leave",
 	"取消匹配": "leave",
-	"申请 / 接受好友": "friend",
 	"删除 / 拒绝好友": "remove",
 	"创建车队": "found",
 	"邀请好友入队": "invite",
@@ -33,6 +31,9 @@ var key_file := "user://online.key"
 var port := Client.PORT
 var send_time := 0.0
 var target := 0
+var quick_mode := 0
+var contact_id := ""
+var poll_contacts := 0.0
 
 
 func _ready():
@@ -53,12 +54,19 @@ func menu(next: String):
 	game.open("network")
 	field.visible = view in ["address", "lobby", "social"]
 	field.text = host if view == "address" else ""
+	if view in ["social", "team", "invite"]:
+		client.social_notice = ""
+		poll_contacts = 0.0
 	field.placeholder_text = "服务器地址" if view == "address" else ("车手 ID" if view == "social" else "六位房间码")
 	match view:
 		"address":
 			game.rows = ["连接服务器", "返回大厅"]
 		"connecting", "error":
 			game.rows = ["断开连接"]
+		"modes":
+			game.rows = ["匹配玩法", "开始匹配", "返回联机大厅"]
+		"offer":
+			game.rows = ["确认参赛", "取消匹配"]
 		"queue":
 			game.rows = ["取消匹配"]
 		"lobby":
@@ -66,13 +74,34 @@ func menu(next: String):
 		"room":
 			game.rows = ["准备 / 取消准备", "离开房间"]
 			if client.rules.owner == client.identity:
-				game.rows = ["准备 / 取消准备", "更换赛道", "切换玩法", "切换圈数", "公开 / 仅房间码", "成员管理", "离开房间"]
+				game.rows = ["准备 / 取消准备", "更换赛道", "切换玩法", "切换圈数", "公开 / 仅房间码", "成员管理", "邀请车手", "离开房间"]
 		"members":
 			game.rows = ["选择车手", "交换发车位", "移交房主", "移出房间", "回到房间"]
 		"social":
-			game.rows = ["申请 / 接受好友", "删除 / 拒绝好友", "创建车队", "邀请好友入队", "接受入队邀请", "移除队员", "离开 / 解散车队", "返回联机大厅"]
-		"board", "podium":
+			game.rows = ["选择联系人", "申请 / 接受好友", "删除 / 拒绝好友", "接受房间邀请", "拒绝房间邀请", "车队管理", "返回联机大厅"]
+		"team":
+			game.rows = ["选择联系人", "创建车队", "邀请好友入队", "接受入队邀请", "移除队员", "离开 / 解散车队", "返回好友列表"]
+		"invite":
+			game.rows = ["选择联系人", "邀请进房", "回到房间"]
+		"board":
+			game.rows = ["榜单类型", "上一页", "下一页", "回到联机大厅"]
+		"podium":
 			game.rows = ["返回联机大厅"]
+			if client.can_return:
+				game.rows.push_front("返回原房间")
+
+
+func contact() -> String:
+	if contact_id not in client.contacts:
+		contact_id = client.contacts.keys()[0] if client.contacts else ""
+	return contact_id
+
+
+func cycle_contact(direction: int):
+	if client.contacts:
+		var ids := client.contacts.keys()
+		contact_id = ids[posmod(ids.find(contact()) + direction, ids.size())]
+		field.clear()
 
 
 func members() -> Array:
@@ -84,6 +113,25 @@ func members() -> Array:
 func selected() -> String:
 	var peers := members()
 	return peers[posmod(target, peers.size())] if peers else "暂无成员"
+
+
+func board_title() -> String:
+	var data := client.standings
+	if not data:
+		return "读取中"
+	return data.season if data.route < 0 else game.Circuit.NAMES[data.route]
+
+
+func change_board(direction: int):
+	var data := client.standings
+	if not data:
+		return
+	var count: int = game.Circuit.NAMES.size()
+	var index: int = data.route + 1 if data.route >= 0 else (count + data.previous if data.previous else 0)
+	index = posmod(index + direction, 1 + count + data.archives)
+	client.send(
+		1, ["standings", index - 1 if index <= count else -1, index - count if index > count else 0, 0]
+	)
 
 
 func activate(row: String):
@@ -99,6 +147,14 @@ func activate(row: String):
 		"断开连接":
 			disconnect_game()
 			menu("address")
+		"快速匹配":
+			menu("modes")
+		"匹配玩法":
+			quick_mode = (quick_mode + 1) % 4
+		"开始匹配":
+			client.command("quick", str(quick_mode))
+		"确认参赛":
+			client.command("confirm", client.room_code)
 		"成员管理":
 			target = 0
 			menu("members")
@@ -110,25 +166,61 @@ func activate(row: String):
 			if members():
 				client.command(ACTIONS[row], selected())
 			menu("room")
-		"好友与车队":
+		"好友与车队", "返回好友列表":
 			menu("social")
+		"车队管理":
+			menu("team")
+		"邀请车手":
+			menu("invite")
+		"选择联系人":
+			cycle_contact(1)
+		"接受房间邀请", "拒绝房间邀请":
+			if contact() in client.offers:
+				client.command(
+					"accept_room" if row == "接受房间邀请" else "decline_room", client.offers[contact_id][0]
+				)
+			else:
+				client.social_notice = "所选联系人没有房间邀请"
+		"邀请进房":
+			client.command("room_invite", contact())
+		"申请 / 接受好友":
+			var typed := field.text.strip_edges().to_lower()
+			client.command("friend", typed if typed else contact())
+			field.clear()
+		"删除 / 拒绝好友", "邀请好友入队", "接受入队邀请", "移除队员":
+			client.command(ACTIONS[row], contact())
 		"赛季排行":
+			client.standings = {}
+			client.send(1, ["standings", -1, 0, 0])
 			menu("board")
-		"返回联机大厅":
-			if view != "podium":
+		"榜单类型":
+			change_board(1)
+		"上一页", "下一页":
+			var data := client.standings
+			if data:
+				var page: int = posmod(data.page + (1 if row == "下一页" else -1), data.pages)
+				client.send(1, ["standings", data.route, data.previous, page])
+		"返回原房间":
+			client.send(1, ["rejoin", client.serial])
+		"返回联机大厅", "回到联机大厅":
+			if view == "podium":
+				client.send(1, ["refresh", client.serial])
+			else:
 				menu("lobby")
-			client.command("refresh")
+				client.command("refresh")
 		_:
 			client.command(ACTIONS[row], field.text.strip_edges().to_lower())
 
 
 func back():
 	match view:
-		"members":
+		"members", "invite":
 			menu("room")
-		"room", "queue":
+		"team":
+			menu("social")
+		"room", "queue", "offer":
 			client.command("leave")
-		"board", "social", "podium":
+		"board", "social", "modes", "podium":
 			activate("返回联机大厅")
 		_:
 			disconnect_game()
@@ -153,13 +245,18 @@ func _physics_process(dt):
 	if not client:
 		return
 	client.tick(dt)
+	if view in ["social", "team", "invite"] and client.state in ["room", "lobby"]:
+		poll_contacts -= dt
+		if poll_contacts <= 0:
+			client.command("contacts")
+			poll_contacts = 2
 	if (
 		client.state == "room"
 		and view == "room"
 		and ((client.rules.owner == client.identity) != ("更换赛道" in game.rows))
 	):
 		menu("room")
-	if client.state == "room" and view == "members" and client.rules.owner == client.identity:
+	if client.state == "room" and view in ["members", "invite"] and client.rules.owner == client.identity:
 		return
 	if client.state == "racing":
 		if view != "racing":
@@ -176,7 +273,10 @@ func _physics_process(dt):
 		game.countdown = client.countdown
 		if game.race.drivers[game.watch].finish:
 			game.next_camera(1)
-	elif client.state != view and not (client.state == "lobby" and view in ["board", "social"]):
+	elif (
+		client.state != view
+		and not (client.state == "lobby" and view in ["board", "social", "team", "modes"])
+	):
 		if game.race:
 			game.preview()
 		menu(client.state)
@@ -219,8 +319,23 @@ func lines() -> Array:
 			return ["正在连接服务器…"]
 		"error":
 			return [client.error]
+		"modes":
+			return [
+				game.Session.MODES[quick_mode],
+				"%d 人    随机赛道    1 圈" % Client.MATCH_SIZE[quick_mode],
+				"仅匹配真人，满员后确认参赛"
+			]
 		"queue":
-			return ["正在寻找排位对手…" if client.info.queue == 2 else "正在寻找竞速对手…"]
+			var index: int = client.info.queue
+			var mode: String = "排位竞速" if index == Client.RANKED else game.Session.MODES[index]
+			return ["%s    %d 人" % [mode, Client.MATCH_SIZE[index]], "已等待 %d 秒" % int(client.waiting)]
+		"offer":
+			var mode: String = "排位竞速" if client.ranked else game.Session.MODES[client.rules.mode]
+			return [
+				"%s    %s" % [mode, game.Circuit.NAMES[client.route]],
+				"已确认 %d / %d    剩余 %d 秒" % [client.ready.size(), client.users.size(), ceili(client.waiting)],
+				"已确认，等待其他车手" if client.identity in client.ready else "请选择确认参赛或取消匹配"
+			]
 		"room", "members":
 			list.append(
 				(
@@ -247,7 +362,10 @@ func lines() -> Array:
 				)
 			list.append("组队赛需偶数人，交换发车位可换队" if rule.mode >= 2 else "至少两人，全部准备后发车")
 		"podium":
-			list.append("比赛结束    %s    %d 分" % [client.info.rank, client.info.points])
+			var title := "比赛结束    %s    %d 分" % [client.info.rank, client.info.points]
+			if client.info.has("delta"):
+				title += "    本局 %+d" % client.info.delta
+			list.append(title)
 			if client.rules.mode >= 2:
 				list.append(
 					(
@@ -266,7 +384,10 @@ func lines() -> Array:
 				)
 		"lobby":
 			list.append("ID  %s    %s    %d 分" % [client.identity, client.info.rank, client.info.points])
-			list.append(client.info.message if client.info.message else "可加入的房间")
+			if client.offers:
+				list.append("收到房间邀请，进入好友与车队查看")
+			else:
+				list.append(client.info.message if client.info.message else "可加入的房间")
 			for r in client.info.rooms.slice(0, 6):
 				list.append(
 					(
@@ -274,19 +395,39 @@ func lines() -> Array:
 						% [r[0], game.Circuit.NAMES[r[1]], r[2], game.Session.MODES[r[3]], r[4]]
 					)
 				)
-		"social":
+		"social", "team", "invite":
 			list.append("我的 ID    " + client.identity)
-			list.append("好友    " + "   ".join(client.info.friends.slice(0, 3)))
-			list.append("申请    " + "   ".join(client.info.requests.slice(0, 3)))
-			list.append("队长    " + client.info.team)
-			list.append("队员    " + "   ".join(client.info.roster.slice(0, 3)))
-			list.append("邀请    " + "   ".join(client.info.invites.slice(0, 3)))
-			list.append(client.info.message)
-		"board":
-			list.append("赛季 %s     %s    荣誉星 %d" % [client.info.season, client.info.rank, client.info.stars])
-			for entry in client.info.board:
-				list.append("%s     %d 分     %s" % entry)
-			list.append("上赛季前三")
-			for entry in client.info.last:
-				list.append("%s     %d 分     %s" % entry)
+			if view == "team":
+				list.append("队长    " + client.team if client.team else "尚未加入车队")
+			elif view == "invite":
+				list.append("邀请大厅中的好友或队友，30 秒内有效")
+			else:
+				list.append("输入 ID 添加好友，左右切换联系人    %d 人" % client.contacts.size())
+			var id := contact()
+			if id:
+				var ids := client.contacts.keys()
+				var index := ids.find(id)
+				var start := index / 4 * 4
+				for other in ids.slice(start, start + 4):
+					var data: Array = client.contacts[other]
+					var tags := " · ".join(data[1])
+					if other in client.offers:
+						tags += " · 邀请进房"
+					list.append(
+						("◆  " if other == id else "     ") + other + "    " + data[0] + "    " + tags
+					)
+				if id in client.offers:
+					var offer: Array = client.offers[id]
+					list.append(
+						"邀请    %s    %s" % [game.Circuit.NAMES[offer[1]], game.Session.MODES[offer[2]]]
+					)
+			else:
+				list.append("暂无联系人")
+			list.append(client.social_notice)
 	return list
+
+
+func board_score(value: int) -> String:
+	if client.standings.route < 0:
+		return "%d 分" % value
+	return "%02d:%02d.%03d" % [value / 60000, (value / 1000) % 60, value % 1000]

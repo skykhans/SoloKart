@@ -15,6 +15,12 @@ func pump(count := 16):
 
 
 func _initialize():
+	var outdated := Client.new()
+	outdated.receive(1, ["challenge", "SK12-3", PackedByteArray()])
+	assert(outdated.error == "版本不匹配")
+	var different := Client.new()
+	different.receive(1, ["challenge", Client.PROTOCOL, PackedByteArray(), PackedByteArray([1])])
+	assert("配置不一致" in different.error)
 	assert(server.listen("127.0.0.1", 39472, "") == OK)
 	for i in 8:
 		var c := Client.new()
@@ -37,6 +43,23 @@ func _initialize():
 	pump()
 	assert(b.info.roster.size() == 2)
 	a.command("create")
+	pump()
+	a.command("room_invite", players[2].identity)
+	pump()
+	assert(not players[2].offers)
+	a.command("room_invite", b.identity)
+	pump()
+	players[2].command("accept_room", a.room_code)
+	pump()
+	assert(players[2].state == "lobby" and b.offers.has(a.identity))
+	players[2].command("join", a.room_code)
+	pump()
+	a.command("transfer", players[2].identity)
+	pump()
+	assert(not b.offers and "撤销" in b.social_notice)
+	players[2].command("transfer", a.identity)
+	pump()
+	players[2].command("leave")
 	pump()
 	for i in [1, 2]:
 		players[i].command("join", a.room_code)
@@ -123,17 +146,79 @@ func _initialize():
 			assert(players[i].state == "podium")
 			if size == 4:
 				assert(players[i].scores == [11, 18] and players[i].winner == 1)
-			players[i].command("refresh")
+			players[i].send(1, ["refresh", players[i].serial])
 		pump()
 		print(size, " peers OK")
+	# Separate playlists, reject stale confirmations and keep matched rooms private.
+	a.command("quick", "1")
+	b.command("quick", "0")
+	pump()
+	assert(a.state == "queue" and b.state == "queue")
+	b.command("leave")
+	pump()
+	b.command("quick", "1")
+	pump()
+	assert(a.state == "offer" and a.rules.mode == 1)
+	a.command("confirm", "invalid")
+	players[2].command("join", a.room_code)
+	pump()
+	assert(a.ready.is_empty() and players[2].state == "lobby" and not players[2].info.rooms)
+	b.command("leave")
+	pump()
+	assert(a.state == "lobby" and not server.membership)
+	for mode in [2, 3]:
+		for c in players.slice(0, 4):
+			c.command("quick", str(mode))
+		pump()
+		for c in players.slice(0, 4):
+			assert(c.state == "offer" and c.users.size() == 4 and c.rules.mode == mode)
+			c.command("confirm", c.room_code)
+		pump()
+		var grouped = server.rooms.values()[0]
+		assert(grouped.race.teams and grouped.race.items == (mode == 3))
+		for c in players.slice(0, 4):
+			c.send(1, ["loaded", c.serial])
+		pump()
+		assert(grouped.loading == 0 and grouped.countdown < 3)
+		grouped.countdown = 0
+		grouped.race.deadline = 0
+		pump()
+		for c in players.slice(0, 4):
+			assert(c.state == "podium")
+			c.send(1, ["refresh", c.serial])
+		pump()
+	for phase in ["confirm", "load"]:
+		a.command("ranked")
+		b.command("ranked")
+		pump()
+		a.command("confirm", a.room_code)
+		a.command("confirm", a.room_code)
+		pump()
+		assert(a.ready.size() == 1 and b.state == "offer")
+		if phase == "load":
+			b.command("confirm", b.room_code)
+			pump()
+			a.send(1, ["loaded", a.serial])
+			pump()
+			assert(a.loaded == 1 and b.frame == -1)
+		server.tick(16)
+		pump()
+		assert(a.state == "lobby" and b.state == "lobby" and not server.rooms and not server.membership)
+		assert(server.league.players[a.identity].games == 0 and "超时" in a.info.message)
 	for mode in ["quick", "ranked", "ranked", "ranked"]:
-		a.command(mode)
+		a.command(mode, "0")
 		pump()
 		assert(a.state == "queue")
-		b.command(mode)
+		b.command(mode, "0")
+		pump()
+		for c in [a, b]:
+			c.command("confirm", c.room_code)
+		pump()
+		for c in [a, b]:
+			c.send(1, ["loaded", c.serial])
 		pump()
 		var room = server.rooms.values()[0]
-		room.loading = 0
+		assert(room.loading == 0)
 		room.countdown = 0
 		for d in room.race.drivers:
 			d.car.distance = room.race.track.length_m - 0.3 - d.id * 5
@@ -142,8 +227,27 @@ func _initialize():
 			d.car.speed = 40
 		pump(50)
 		assert(a.state == "podium" and a.results[0][0] == a.identity)
-		a.command("refresh")
-		b.command("refresh")
+		assert(not a.can_return and not b.can_return)
+		if mode == "ranked":
+			assert(a.info.delta > 0 and a.info.delta == -b.info.delta)
+			var saved := "res://.godot/ranked_%d.key" % OS.get_process_id()
+			assert(a.key.save(saved) == OK)
+			var points: int = a.info.points
+			players.pop_front()
+			a.close()
+			pump(40)
+			assert(not server.online.has(a.identity))
+			a = Client.new()
+			players.push_front(a)
+			a.connect_to("127.0.0.1", 39472, saved)
+			DirAccess.remove_absolute(saved)
+			pump(80)
+			assert(a.state == "podium" and a.results == b.results and a.info.points == points)
+			assert(a.info.delta == -b.info.delta and not a.can_return)
+		else:
+			assert(not a.info.has("delta"))
+		a.send(1, ["refresh", a.serial])
+		b.send(1, ["refresh", b.serial])
 		pump()
 	assert(a.info.points > 1000 and server.league.players[a.identity].games == 3)
 	var file := "res://.godot/ranking_%d.cfg" % OS.get_process_id()
@@ -151,9 +255,24 @@ func _initialize():
 	server.league.save()
 	var restored = Server.League.new(file)
 	assert(restored.players[a.identity].games == 3 and restored.players[b.identity].team == a.identity)
+	assert(restored.records == server.league.records and not restored.records.is_empty())
 	server.league.path = ""
 	DirAccess.remove_absolute(file)
+	var previous := server.league.season
 	server.league.rollover("next")
+	var past := server.league.standings(a.identity, -1, 1, 0)
+	assert(past.season == previous and past.personal == [1, a.info.points])
+	assert(server.league.standings(a.identity, -1, 0, 0).entries.is_empty())
+	assert(server.league.records == restored.records)
+	var book := Server.League.new("")
+	for driver in ["b", "a", "c"]:
+		book.register(driver)
+	book.settle([["b", 61.1003], ["a", 61.1008]], 1)
+	book.settle([["a", 62.1], ["c", 0.0]], 1)
+	var tied := book.standings("c", 1, 0, 0)
+	assert(tied.personal.is_empty() and tied.entries == [[1, "a", 61100], [1, "b", 61100]])
+	book.settle([["a", 55.0], ["b", 72.0]], 1)
+	assert(book.standings("b", 1, 0, 0).personal == [2, 61100])
 	assert(server.league.players[a.identity].stars > 0 and server.league.players[a.identity].points == 1000)
 	for c in players:
 		c.close()

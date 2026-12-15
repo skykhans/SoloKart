@@ -235,6 +235,12 @@ func value(row: String) -> String:
 		return "请按新键" if index == controls.waiting else OS.get_keycode_string(controls.keys[index])
 	if row == "手柄灵敏度":
 		return "%d%%" % (cfg.sensitivity * 10)
+	if row == "榜单类型":
+		return online.board_title()
+	if row == "匹配玩法":
+		return Session.MODES[online.quick_mode]
+	if row == "选择联系人":
+		return online.contact() if online.contact() else "暂无联系人"
 	if row == "选择车手":
 		return online.selected()
 	match row:
@@ -282,6 +288,15 @@ func value(row: String) -> String:
 func adjust(row: String, dir: int):
 	if row in Controls.LABELS:
 		controls.waiting = Controls.LABELS.find(row)
+		return
+	if row == "榜单类型":
+		online.change_board(dir)
+		return
+	if row == "匹配玩法":
+		online.quick_mode = posmod(online.quick_mode + dir, 4)
+		return
+	if row == "选择联系人":
+		online.cycle_contact(dir)
 		return
 	if row == "选择车手":
 		online.target += dir

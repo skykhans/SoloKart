@@ -29,12 +29,15 @@ const FIELDS := [
 var code: String
 var route: int
 var ranked: bool
+var matched := false
+var confirmation := 15.0
 var mode := 0
 var laps := 1
 var hidden := false
 var owner := ""
 var users := []
 var ready := []
+var invitations := {}
 var inputs := []
 var race: Session
 var serial := 0
@@ -55,6 +58,8 @@ func rules() -> Dictionary:
 
 func begin(track, number: int):
 	serial = number
+	frame = 0
+	countdown = 3.0
 	race = Session.new(track, mode, laps, 0, users.size(), 0, Motor.DEFAULTS)
 	ready.clear()
 	loading = 15
@@ -74,7 +79,7 @@ func control(id: String, seq: int, turn: float, flags: int):
 
 func tick(dt: float):
 	if loading > 0:
-		loading = maxf(0, loading - dt) if ready.size() < users.size() else 0.0
+		loading = 0.0
 		return
 	frame += 1
 	if countdown > 0:

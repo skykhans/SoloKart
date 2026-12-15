@@ -5,6 +5,8 @@ var players := {}
 var season := ""
 var path: String
 var history := {}
+var records := {}
+const PAGE_SIZE := 8
 
 
 func _init(file: String):
@@ -18,6 +20,7 @@ func _init(file: String):
 		players = cfg.get_value("league", "players")
 		season = cfg.get_value("league", "season")
 		history = cfg.get_value("league", "history")
+		records = cfg.get_value("league", "records", {})
 	rollover(Time.get_date_string_from_system(true).left(7))
 
 
@@ -28,6 +31,7 @@ func save():
 	cfg.set_value("league", "players", players)
 	cfg.set_value("league", "season", season)
 	cfg.set_value("league", "history", history)
+	cfg.set_value("league", "records", records)
 	if cfg.save(path) != OK:
 		push_error("League save failed")
 
@@ -74,7 +78,58 @@ func board() -> Array:
 	return list
 
 
-func settle(winner: String, loser: String):
+func standings(id: String, route: int, previous: int, page: int) -> Dictionary:
+	var rows := []
+	var month := season
+	var seasons := history.keys()
+	seasons.sort()
+	if route >= 0:
+		var times: Dictionary = records.get(route, {})
+		for driver in times:
+			rows.append([driver, times[driver]])
+		rows.sort_custom(func(a, b): return a[1] < b[1] if a[1] != b[1] else a[0] < b[0])
+	elif previous > 0:
+		month = seasons[-previous]
+		rows = history[month]
+	else:
+		rows = board()
+	var pages := maxi(1, ceili(float(rows.size()) / PAGE_SIZE))
+	page = clampi(page, 0, pages - 1)
+	var start := page * PAGE_SIZE
+	var entries := []
+	var personal := []
+	var place := 0
+	for i in rows.size():
+		var row: Array = rows[i]
+		if i == 0 or rows[i - 1][1] != row[1]:
+			place = i + 1
+		if row[0] == id:
+			personal = [place, row[1]]
+		if i >= start and i < start + PAGE_SIZE:
+			entries.append([place] + row)
+	return {
+		"season": month,
+		"previous": previous,
+		"archives": seasons.size(),
+		"route": route,
+		"page": page,
+		"pages": pages,
+		"entries": entries,
+		"personal": personal
+	}
+
+
+func settle(order: Array, route: int):
+	if not records.has(route):
+		records[route] = {}
+	var times: Dictionary = records[route]
+	for entry in order:
+		if entry[1] > 0:
+			var ms := int(entry[1] * 1000)
+			if not times.has(entry[0]) or ms < times[entry[0]]:
+				times[entry[0]] = ms
+	var winner: String = order[0][0]
+	var loser: String = order[1][0]
 	var a = players[winner]
 	var b = players[loser]
 	var delta := roundi(32.0 / (1 + pow(10, (a.points - b.points) / 400.0)))
@@ -83,6 +138,7 @@ func settle(winner: String, loser: String):
 	a.games += 1
 	b.games += 1
 	save()
+	return delta
 
 
 func social(id: String, action: String, target: String) -> String:
@@ -141,15 +197,12 @@ func summary(id: String) -> Dictionary:
 		for key in players:
 			if players[key].team == p.team:
 				roster.append(key)
-	var last: Array = history.values().back() if history else []
 	return {
 		"id": id,
 		"season": season,
 		"rank": rank_name(p),
 		"points": p.points,
 		"stars": p.stars,
-		"board": board().slice(0, 5),
-		"last": last.slice(0, 3),
 		"friends": p.friends,
 		"requests": p.requests,
 		"team": p.team,

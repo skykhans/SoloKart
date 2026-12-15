@@ -60,7 +60,7 @@ func part(p: Vector3, size: Vector3, c: String, kind := "box", rot := Vector3.ZE
 static var assemblies := {}
 
 
-func combine(parent: Node3D, key: String, exclude := []):
+func combine(parent: Node3D, key: String, exclude := [], finish: Material = null):
 	var st := SurfaceTool.new()
 	var cached := assemblies.has(key)
 	if not cached:
@@ -73,18 +73,24 @@ func combine(parent: Node3D, key: String, exclude := []):
 			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 			var basis: Basis = part_node.basis.inverse().transposed()
-			st.set_color(part_node.material_override.albedo_color)
+			var mat: StandardMaterial3D = part_node.material_override
+			st.set_color(mat.albedo_color)
+			if finish:
+				st.set_uv(Vector2(mat.roughness, mat.metallic))
 			for idx in arrays[Mesh.ARRAY_INDEX]:
 				st.set_normal((basis * normals[idx]).normalized())
 				st.add_vertex(part_node.transform * vertices[idx])
 		part_node.free()
 	if not cached:
-		var coat := StandardMaterial3D.new()
-		coat.vertex_color_use_as_albedo = true
-		coat.vertex_color_is_srgb = true
-		coat.metallic_specular = 0.48
-		coat.roughness = 0.48
-		st.set_material(coat)
+		if finish:
+			st.set_material(finish)
+		else:
+			var coat := StandardMaterial3D.new()
+			coat.vertex_color_use_as_albedo = true
+			coat.vertex_color_is_srgb = true
+			coat.metallic_specular = 0.48
+			coat.roughness = 0.48
+			st.set_material(coat)
 		st.index()
 		assemblies[key] = st.commit()
 	var mesh_node := MeshInstance3D.new()

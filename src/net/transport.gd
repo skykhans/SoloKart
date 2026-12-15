@@ -1,8 +1,23 @@
 extends RefCounted
 const PORT := 29472
-const PROTOCOL := "SK12-2"
+const PROTOCOL := "SK12-6"
+const RANKED := 4
+const MATCH_SIZE := [2, 2, 4, 4, 2]
 var peer := ENetMultiplayerPeer.new()
 var crypto := Crypto.new()
+
+
+static func simulation_digest() -> PackedByteArray:
+	const Tracks = preload("res://src/track/circuit.gd")
+	const Kart = preload("res://src/kart/motor.gd")
+	var spec = Kart.MODELS[0]
+	var values := [Tracks.ROUTES, Tracks.WIDTH, Kart.DEFAULTS, spec.acceleration, spec.steering]
+	for terrain in Tracks.PROFILES:
+		values.append([terrain.hills, terrain.crest, terrain.incline, terrain.ramp_length, terrain.pads])
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(var_to_bytes(values))
+	return digest.finish()
 
 
 func send(to: int, data: Array, fast := false):

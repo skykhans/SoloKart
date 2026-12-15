@@ -45,8 +45,29 @@ func run():
 	var b = games[1]
 	assert(a.online.view == "lobby" and b.online.view == "lobby")
 	select_row(a, "好友与车队")
+	select_row(b, "好友与车队")
 	await process_frame
-	a.back()
+	a.online.field.text = b.online.client.identity
+	select_row(a, "申请 / 接受好友")
+	pump()
+	assert(b.online.contact() == a.online.client.identity)
+	assert(b.online.client.contacts[b.online.contact()][0] == "")
+	select_row(b, "申请 / 接受好友")
+	pump()
+	assert(a.online.client.contacts[a.online.contact()][0] == "大厅")
+	for g in games:
+		select_row(g, "车队管理")
+	select_row(a, "创建车队")
+	pump()
+	select_row(a, "邀请好友入队")
+	pump()
+	select_row(b, "接受入队邀请")
+	pump()
+	assert(b.online.client.team == a.online.client.identity)
+	for g in games:
+		g.back()
+		g.back()
+	pump()
 	select_row(a, "创建房间")
 	pump()
 	select_row(a, "公开 / 仅房间码")
@@ -57,8 +78,26 @@ func run():
 	select_row(b, "刷新列表")
 	pump()
 	assert(b.online.client.info.rooms.is_empty())
-	b.online.field.text = a.online.client.room_code
-	select_row(b, "加入房间")
+	select_row(a, "邀请车手")
+	pump()
+	select_row(a, "邀请进房")
+	pump()
+	assert(b.online.client.offers.has(a.online.client.identity))
+	select_row(b, "好友与车队")
+	pump()
+	assert(b.online.client.contacts[b.online.contact()][0] == "房间中")
+	select_row(b, "拒绝房间邀请")
+	pump()
+	assert(not b.online.client.offers and b.online.view == "social")
+	select_row(a, "邀请进房")
+	pump()
+	server.tick(31.0)
+	pump()
+	assert(not b.online.client.offers and "过期" in b.online.client.social_notice)
+	select_row(a, "邀请进房")
+	pump()
+	select_row(b, "接受房间邀请")
+	a.back()
 	pump()
 	await process_frame
 	select_row(a, "成员管理")
@@ -100,16 +139,119 @@ func run():
 	assert(b.page == "drive" and b.online.client.identity == uid)
 	var room = server.rooms.values()[0]
 	assert(room.inputs[1].seq > 0 and b.race.traps.size() == 1 and b.race.drivers[1].shield > 0)
+	var code = room.code
+	var first = room.serial
+	# Drop the host just before settlement and reconnect directly to the report.
+	b.online.disconnect_game()
+	pump(40)
+	assert(not server.online.has(uid))
 	room.race.deadline = room.race.elapsed
 	pump()
-	await process_frame
+	assert(a.online.view == "podium" and server.reports.has(uid))
+	select_row(a, "返回原房间")
+	pump()
+	assert(a.online.view == "room" and a.online.client.room_code == code)
+	select_row(b, "联机大厅")
+	select_row(b, "连接服务器")
+	pump(80)
+	assert(b.online.view == "podium" and b.online.client.results == a.online.client.results)
+	assert(b.online.client.scores == a.online.client.scores and b.online.client.rules.mode == 3)
+	select_row(b, "返回原房间")
+	pump()
+	assert(room.owner == uid and room.hidden and room.laps == 2 and room.ready.is_empty())
+	assert(room.inputs.is_empty() and server.reports.is_empty())
+	select_row(b, "更换赛道")
+	pump()
+	for g in games:
+		select_row(g, "准备 / 取消准备")
+	pump(40)
+	assert(room.serial > first and room.route == 1 and room.countdown > 2.5)
+	assert(room.inputs.size() == 2 and room.frame < 40 and room.race.traps.is_empty())
+	for g in games:
+		assert(g.page == "drive" and g.race.track.index == 1 and g.countdown > 2.5)
+	pump(360)
+	room.race.deadline = room.race.elapsed
+	pump()
+	a.online.client.send(1, ["rejoin", first])
+	pump()
 	for g in games:
 		assert(g.online.view == "podium" and g.cfg.starts == 0)
+	select_row(a, "返回原房间")
+	pump()
+	assert(b.online.view == "podium")
+	b.online.disconnect_game()
+	pump(40)
+	server.tick(61.0)
+	pump()
+	assert(server.reports.is_empty() and room.users.size() == 1 and room.owner == a.online.client.identity)
+	select_row(a, "离开房间")
+	pump()
+	assert(a.online.view == "lobby" and server.rooms.is_empty() and server.membership.is_empty())
+	select_row(b, "联机大厅")
+	select_row(b, "连接服务器")
+	pump(80)
+	assert(b.online.view == "lobby")
+	select_row(a, "快速匹配")
+	pump()
+	assert(a.online.view == "modes")
+	a.adjust("匹配玩法", -1)
+	assert(a.value("匹配玩法") == "组队道具")
+	select_row(a, "开始匹配")
+	pump()
+	assert(a.online.view == "queue" and a.online.client.waiting > 0)
+	select_row(a, "取消匹配")
+	pump()
+	select_row(a, "排位匹配")
+	pump()
+	select_row(b, "排位匹配")
+	pump()
+	for g in games:
+		assert(g.online.view == "offer" and "排位竞速" in g.online.lines()[0])
+		select_row(g, "确认参赛")
+	pump(400)
+	var ranked = server.rooms.values()[0].race
+	for d in ranked.drivers:
+		d.car.distance = ranked.track.length_m - 0.3 - d.id * 5
+		d.car.recover(ranked.track)
+		d.gates = 3
+		d.car.speed = 40
+	pump(60)
+	assert("+16" in a.online.lines()[0] and "-16" in b.online.lines()[0])
+	for g in games:
+		assert(g.rows == ["返回联机大厅"])
 		select_row(g, "返回联机大厅")
 	pump()
-	await process_frame
+	assert(server.reports.is_empty() and server.rooms.is_empty())
+	select_row(a, "赛季排行")
+	pump()
+	var client = a.online.client
+	assert(client.standings.personal == [1, 1016] and client.standings.entries.size() == 2)
+	for i in 3:
+		a.adjust("榜单类型", 1)
+		pump()
+		assert(client.standings.route == i and a.value("榜单类型") == a.Circuit.NAMES[i])
+		if i == ranked.track.index:
+			assert(client.standings.personal == [1, int(ranked.drivers[0].finish * 1000)])
+		else:
+			assert(client.standings.entries.is_empty())
+	for i in 9:
+		var uid2 := "test%d" % i
+		server.league.register(uid2)
+		server.league.players[uid2].games = 3
+		server.league.players[uid2].points = 1100
+	a.adjust("榜单类型", 1)
+	pump()
+	assert(client.standings.personal == [10, 1016] and client.standings.pages == 2)
+	select_row(a, "下一页")
+	pump()
+	assert(client.standings.entries[0][0] == 1 and client.standings.entries[1][0] == 10)
+	select_row(a, "上一页")
+	pump()
+	assert(client.standings.page == 0 and client.standings.entries.size() == 8)
+	a.back()
+	pump()
+	assert(a.online.view == "lobby")
 	for g in games:
-		assert(g.online.view == "lobby")
 		DirAccess.remove_absolute(g.online.key_file)
 		g.free()
 	server.close()

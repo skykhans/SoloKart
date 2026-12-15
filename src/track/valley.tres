@@ -4,6 +4,7 @@
 
 [resource]
 script = ExtResource("1")
+towers = Array[Vector3]([Vector3(152, -32, 2), Vector3(365, 38, 3), Vector3(643, -36, 2), Vector3(946, 39, 3), Vector3(1270, -34, 2)])
 hills = Array[Vector3]([])
 crest = 0.0
 pads = PackedFloat32Array()

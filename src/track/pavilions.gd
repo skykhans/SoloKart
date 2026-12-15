@@ -1,0 +1,142 @@
+extends RefCounted
+
+const GOLD := "e1b467"
+const JADE := "68bba6"
+const WOOD := "753923"
+const TILE := ["23564f", "463e3a", "243958"]
+var rotors: Array[Node3D] = []
+var roofs := SurfaceTool.new()
+
+
+func build(world, track):
+	roofs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for site: Vector3 in track.terrain.towers:
+		var p: Vector2 = track.sample_at(site.x, site.y)
+		var base := Vector3(p.x, track.height(site.x) - 3, p.y)
+		var facing := -Vector2.UP.angle_to(track.tangent(site.x - 36))
+		var levels := int(site.z)
+		var axis := Basis(Vector3.UP, facing)
+		var yaw := Vector3(0, facing, 0)
+		world.part(base - Vector3.UP * 15, Vector3(13, 30, 13), "576965", "cone", Vector3(PI, 0, 0))
+		for j in 7:
+			var angle := TAU * j / 7
+			var rock := base + Vector3(4.7, -8.5 - j % 3, 0).rotated(Vector3.UP, angle)
+			world.part(
+				rock,
+				Vector3(4.6, 14 + j % 4, 4.6),
+				["61716c", "475f59", "77847a"][j % 3],
+				"cone",
+				Vector3(PI, angle, -0.17)
+			)
+		world.part(base, Vector3(15, 1.3, 15), "a2aaa0", "wheel")
+		world.part(base + Vector3.UP * 0.65, Vector3(14, 0.22, 14), GOLD, "wheel")
+		for floor_index in levels:
+			var origin := base + Vector3.UP * (0.7 + floor_index * 5.8)
+			var radius := 5.1 - floor_index * 0.58
+			world.part(
+				origin + Vector3.UP * 2.2, Vector3(radius * 1.64, 4.4, radius * 1.64), WOOD, "box", yaw
+			)
+			for j in 4:
+				var wall := axis.rotated(Vector3.UP, j * PI / 2)
+				var rot := yaw + Vector3.UP * j * PI / 2
+				var center := origin + wall.z * radius * 0.83
+				world.part(center + Vector3.UP * 2.3, Vector3(radius * 1.38, 2.3, 0.12), "ffcd83", "box", rot)
+				for k in range(-3, 4):
+					world.part(
+						center + wall * Vector3(radius * k * 0.2, 2.3, 0.1),
+						Vector3(0.14, 2.42, 0.15),
+						WOOD,
+						"box",
+						rot
+					)
+				for h in [1.2, 3.1]:
+					world.part(
+						center + Vector3.UP * h + wall.z * 0.16,
+						Vector3(radius * 1.53, 0.14, 0.14),
+						GOLD,
+						"box",
+						rot
+					)
+				var corner := origin + (wall.x + wall.z) * radius * 0.92
+				world.part(corner + Vector3.UP * 2.3, Vector3(0.63, 4.6, 0.63), WOOD, "wheel")
+				world.part(corner + Vector3.UP * 3.9, Vector3(1, 0.48, 1), GOLD, "box", rot)
+				if track.index == 1:
+					var lamp := origin + (wall.x + wall.z) * radius * 1.24 + Vector3.UP * 4.05
+					world.part(lamp, Vector3(0.65, 2.6, 0.65), GOLD, "wheel")
+					world.part(lamp, Vector3(1.35, 1.95, 1.35), "e34c26", "ball")
+				roof_face(origin + Vector3.UP * 4.25, wall, radius * 1.4, track.index)
+		var peak := base + Vector3.UP * (levels * 5.8 + 1.5)
+		world.part(peak, Vector3(1.2, 4.3, 1.2), GOLD, "cone")
+		world.part(peak + Vector3.UP * 1.34, Vector3.ONE * 0.9, JADE, "ball")
+		if track.index == 0:
+			windmill(world, base, axis, yaw)
+		elif track.index == 2:
+			observatory(world, peak + Vector3.UP * 4, yaw)
+	var roof := MeshInstance3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	roofs.generate_normals()
+	roofs.set_material(mat)
+	roof.mesh = roofs.commit()
+	world.add_child(roof)
+	roofs.clear()
+
+
+# A concave tiled slope with a raised lip at both ends of the eave.
+func roof_face(center: Vector3, wall: Basis, radius: float, route: int):
+	var last := PackedVector3Array()
+	for j in 13:
+		var u := (j - 6) / 6.0
+		var row := PackedVector3Array()
+		for v in [1.0, 1.0, 0.78, 0.48, 0.0]:
+			var y: float = 2.55 * (1 - v) * (1 - v) + 1.32 * pow(absf(u) * v, 3)
+			row.append(
+				center + wall * Vector3(radius * u * v, y + (0.0 if row.is_empty() else 0.34), radius * v)
+			)
+		if j:
+			for k in 4:
+				roofs.set_color(Color(GOLD if k == 0 else TILE[route]))
+				for vertex in [last[k], last[k + 1], row[k]]:
+					roofs.add_vertex(vertex)
+				if k < 3:
+					for vertex in [row[k], last[k + 1], row[k + 1]]:
+						roofs.add_vertex(vertex)
+		last = row
+
+
+func windmill(world, base: Vector3, axis: Basis, yaw: Vector3):
+	var hub := base + Vector3.UP * 9.0
+	world.part(hub + axis.z * 6, Vector3(1.1, 1.1, 6), WOOD, "wheel", yaw + Vector3(PI / 2, 0, 0))
+	var rotor := Node3D.new()
+	rotor.transform = Transform3D(axis, hub + axis.z * 9)
+	world.add_child(rotor)
+	rotors.append(rotor)
+	for blade in 6:
+		var angle := blade * TAU / 6
+		var rot := Vector3(0, 0, angle)
+		var radial := Basis(Vector3.BACK, angle)
+		world.part(radial.y * 4.3, Vector3(0.22, 8.6, 0.32), GOLD, "box", rot, rotor)
+		world.part(radial * Vector3(0.95, 5.55, 0), Vector3(1.8, 5.6, 0.14), "256959", "box", rot, rotor)
+		for h in [3.0, 5.55, 8.1]:
+			world.part(radial * Vector3(0.92, h, 0), Vector3(2, 0.15, 0.22), GOLD, "box", rot, rotor)
+	world.part(Vector3.ZERO, Vector3(2.7, 2.7, 1.6), GOLD, "ball", Vector3.ZERO, rotor)
+	world.part(Vector3.BACK * 0.6, Vector3(1.8, 1.8, 1.1), JADE, "ball", Vector3.ZERO, rotor)
+	world.combine(rotor, "windmill")
+
+
+func observatory(world, center: Vector3, yaw: Vector3):
+	world.part(center, Vector3.ONE * 3.9, "bafff2", "shell")
+	for angle in [-0.6, 0.6]:
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 5.6
+		torus.outer_radius = 6.0
+		torus.rings = 40
+		torus.ring_segments = 6
+		ring.mesh = torus
+		ring.position = center
+		ring.rotation = yaw + Vector3(0.68, 0, angle)
+		ring.material_override = world.material(GOLD)
+		world.add_child(ring)

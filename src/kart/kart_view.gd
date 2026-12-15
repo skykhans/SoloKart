@@ -4,7 +4,9 @@ const MODELS = preload("res://src/kart/motor.gd").MODELS
 const RUBBER := "101627"
 const STEEL := "916135"
 const ICE := "97ead3"
+static var finish := ShaderMaterial.new()
 var chassis := Node3D.new()
+var locks := MeshInstance3D.new()
 var head := Node3D.new()
 var yoke := Node3D.new()
 var fire := Node3D.new()
@@ -21,6 +23,14 @@ var sparks: GPUParticles3D
 
 
 func _init(paint: String, model: int, helmet: int, label: String, ghost := false):
+	if not finish.shader:
+		finish.shader = preload("res://src/visual/jade.gdshader")
+	for tint in [GOLD, STEEL, "f1cf81", "c79954", "d6c397"]:
+		material(tint).metallic = 0.56
+		material(tint).roughness = 0.24
+	for tint in [paint, ICE, "66b29b", "91d7bc", "48c3ad"]:
+		material(tint).roughness = 0.25
+	material("201c1b").roughness = 0.39
 	add_child(chassis)
 	chassis.add_child(fire)
 	fire.position.z = 1.61
@@ -32,12 +42,12 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 			build_wheel(side, axle, model)
 		if not ghost:
 			smoke.append(particles(Vector3(side * 0.92, 0.15, 1.04), false))
-	combine(chassis, "body_%d_%s" % [model, paint], arms)
-	combine(head, "head_%d_%s" % [helmet, paint])
-	combine(yoke, "wheel_%d" % helmet)
-	combine(fire, "boost")
+	combine(chassis, "body_%d_%s" % [model, paint], arms, finish)
+	combine(head, "head_%d" % helmet, [locks], finish)
+	combine(yoke, "steering", [], finish)
+	combine(fire, "boost", [], finish)
 	for i in wheels.size():
-		combine(wheels[i], "tire_%d_%d" % [model, i / 2])
+		combine(wheels[i], "tire_%d_%d" % [model, i / 2], [], finish)
 	if not ghost:
 		sparks = particles(Vector3.ZERO, true)
 	if label:
@@ -89,19 +99,16 @@ func fairing(sections: Array, paint: String):
 		if not last.is_empty():
 			for i in ring.size():
 				var j := (i + 1) % ring.size()
-				var tint := DARK if i in [0, 6, 7] else (WHITE if i == 3 else paint)
+				var tint := DARK if i in [0, 6, 7] else (GOLD if i == 3 else paint)
 				surface.set_color(Color(tint))
+				surface.set_uv(Vector2(material(tint).roughness, material(tint).metallic))
 				for vertex in [last[i], ring[j], ring[i], last[i], last[j], ring[j]]:
 					surface.add_vertex(vertex)
 		last = ring
 	var panel := MeshInstance3D.new()
 	surface.generate_normals()
 	panel.mesh = surface.commit()
-	var coat := StandardMaterial3D.new()
-	coat.vertex_color_use_as_albedo = true
-	coat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	coat.roughness = 0.36
-	panel.material_override = coat
+	panel.material_override = finish
 	chassis.add_child(panel)
 
 
@@ -144,7 +151,7 @@ func build_shell(model: int, paint: String):
 			chassis
 		)
 	part(Vector3(0, 0.53, 1.33), Vector3(1.72, 0.57, 0.2), RUBBER, "box", zero, chassis)
-	part(Vector3(0, 0.6, 1.45), Vector3(0.64, 0.203, 0.05), STEEL, "box", zero, chassis)
+	part(Vector3(0, 0.6, 1.45), Vector3(0.64, 0.203, 0.05), paint, "box", zero, chassis)
 	for i in 3:
 		part(
 			Vector3((i - 1) * 0.19, 0.6, 1.49),
@@ -327,22 +334,26 @@ func build_shell(model: int, paint: String):
 		)
 	part(Vector3(0, wing_height, 1.21), Vector3(span, 0.13, 0.4), paint, "box", zero, chassis)
 	part(Vector3(0, wing_height + 0.06, 1.225), Vector3(span, 0.043, 0.425), GOLD, "box", zero, chassis)
-	part(Vector3(0, wing_height + 0.24, 1.18), Vector3(0.62, 0.52, 0.58), STEEL, "ball", zero, chassis)
-	part(Vector3(0, wing_height + 0.41, 1.18), Vector3(0.58, 0.084, 0.58), GOLD, "wheel", zero, chassis)
-	part(Vector3(0, wing_height + 0.47, 1.18), Vector3(0.45, 0.23, 0.45), ICE, "ball", zero, chassis)
+	var censer := Vector3(0, wing_height, 1.18)
+	part(censer + Vector3.UP * 0.25, Vector3(0.66, 0.46, 0.64), paint, "shell", zero, chassis)
+	for band in [[0.11, 0.51, 0.07], [0.18, 0.66, 0.03], [0.37, 0.62, 0.035], [0.43, 0.69, 0.066]]:
+		part(censer + Vector3.UP * band[0], Vector3(band[1], band[2], band[1]), GOLD, "wheel", zero, chassis)
+	part(censer + Vector3.UP * 0.46, Vector3(0.56, 0.04, 0.56), DARK, "wheel", zero, chassis)
+	part(censer + Vector3.UP * 0.49, Vector3(0.42, 0.26, 0.42), ICE, "ball", zero, chassis)
+	for i in 8:
+		var angle := TAU * i / 8
+		var clasp := censer + Vector3(0, 0.27, 0.32).rotated(Vector3.UP, angle)
+		part(clasp, Vector3(0.14, 0.14, 0.04), GOLD, "box", Vector3(0, angle, PI / 4), chassis)
 	for side in [-1, 1]:
 		for i in 3:
 			var offset := Vector3(side * (0.39 + i * 0.159), wing_height + 0.21, 1.2)
 			var tilt := Vector3(0.52, 0, -side * (0.44 + i * 0.24))
-			part(offset, Vector3(0.09, 0.48, 0.09), GOLD, "wheel", tilt, chassis)
-			part(
-				offset + Basis.from_euler(tilt).y * 0.48,
-				Vector3(0.15, 0.72, 0.084),
-				ICE,
-				"cone",
-				tilt,
-				chassis
-			)
+			var axis := Basis.from_euler(tilt).y
+			part(offset, Vector3(0.105, 0.43, 0.105), STEEL, "wheel", tilt, chassis)
+			part(offset + axis * 0.16, Vector3(0.23, 0.074, 0.14), GOLD, "wheel", tilt, chassis)
+			part(offset + axis * 0.22, Vector3(0.185, 0.07, 0.114), DARK, "wheel", tilt, chassis)
+			part(offset + axis * 0.52, Vector3(0.17, 0.63, 0.09), ICE, "cone", tilt, chassis)
+			part(offset + axis * 0.44, Vector3(0.044, 0.48, 0.11), GOLD, "cone", tilt, chassis)
 		for i in 4:
 			part(
 				Vector3(side * 1.166, 0.49, 0.32 - i * 0.21),
@@ -352,11 +363,16 @@ func build_shell(model: int, paint: String):
 				Vector3(PI / 4, 0, 0),
 				chassis
 			)
+	var slope := atan2(0.23, 0.57)
+	var seat := Vector3(0, 0.735, -1.035)
+	var normal := Vector3.UP.rotated(Vector3.RIGHT, -slope)
+	part(seat, Vector3(0.49, 0.06, 0.49), GOLD, "wheel", Vector3(-slope, 0, 0), chassis)
+	part(seat + normal * 0.033, Vector3(0.44, 0.018, 0.44), DARK, "wheel", Vector3(-slope, 0, 0), chassis)
 	var crest := Sprite3D.new()
 	crest.texture = preload("res://assets/branding/icon.svg")
 	crest.pixel_size = 0.0015
-	crest.position = Vector3(0, 0.72, -1.089)
-	crest.rotation.x = -1.18
+	crest.position = seat + normal * 0.046
+	crest.rotation.x = -PI / 2 - slope
 	chassis.add_child(crest)
 
 
@@ -388,6 +404,42 @@ func build_wheel(side: int, axle: int, model: int):
 		part(spoke, Vector3(0.043, 0.21, 0.048), tint, "box", Vector3(angle + side * 0.31, 0, 0), wheel)
 
 
+func build_locks(trim: String):
+	locks.position = Vector3(0, 0.12, 0.35)
+	head.add_child(locks)
+	var key := "locks_" + trim
+	if not assemblies.has(key):
+		var strands := SurfaceTool.new()
+		strands.begin(Mesh.PRIMITIVE_TRIANGLES)
+		# Tapered oval sections for the hair, with two flat silk ties on top.
+		for i in range(-4, 5):
+			var silk := absi(i) == 4
+			var lane := signi(i) * 1.9 if silk else float(i)
+			var length := 0.95 if silk else 0.92 - 0.066 * absf(lane)
+			strands.set_uv(Vector2(0.25, 0.0) if silk else Vector2(0.39, 0.0))
+			strands.set_color(Color(trim if silk else "201c1b"))
+			for j in 11:
+				var t := j * 0.1
+				var spread := 0.048 + 0.065 * sin(t * 2.4)
+				var depth := 0.23 * t + 0.07 * sin(PI * t) - 0.012 * lane * lane
+				var center := Vector3(lane * spread, -length * t, depth + (0.15 if silk else 0.0))
+				var width := (0.046 if silk else 0.098) * (1.0 - pow(t, 4))
+				var start := ((i + 4) * 11 + j) * 8
+				for k in 8:
+					var angle := TAU * k / 8
+					var thick := 0.14 if silk else 1.25
+					strands.set_normal(Vector3(cos(angle), 0, sin(angle) / thick).normalized())
+					strands.add_vertex(center + width * Vector3(cos(angle), 0, sin(angle) * thick))
+					if j:
+						var a := start + k
+						var b := start + (k + 1) % 8
+						for idx in [a - 8, a, b - 8, b - 8, a, b]:
+							strands.add_index(idx)
+		strands.set_material(finish)
+		assemblies[key] = strands.commit()
+	locks.mesh = assemblies[key]
+
+
 func build_driver(helmet: int, paint: String):
 	var zero := Vector3.ZERO
 	var suit := "dcc7a3"
@@ -411,7 +463,9 @@ func build_driver(helmet: int, paint: String):
 	head.position = Vector3(0, 1.75, 0)
 	part(zero, Vector3(0.75, 0.86, 0.77), "e8b589", "shell", zero, head)
 	part(Vector3(0, 0.135, 0.075), Vector3(0.86, 0.83, 0.84), hair, "shell", zero, head)
-	part(Vector3(0, -0.25, 0.34), Vector3(0.71, 1.05, 0.37), hair, "shell", Vector3(-0.32, 0, 0), head)
+	build_locks(trim)
+	part(Vector3(0, 0.11, 0.49), Vector3(0.24, 0.24, 0.065), GOLD, "ball", zero, head)
+	part(Vector3(0, 0.11, 0.518), Vector3(0.16, 0.16, 0.065), ICE, "ball", zero, head)
 	part(Vector3(0, 0.603, 0.14), Vector3(0.36, 0.38, 0.35), hair, "shell", zero, head)
 	part(Vector3(0, 0.53, 0.14), Vector3(0.388, 0.118, 0.38), trim, "wheel", zero, head)
 	part(Vector3(0, 0.49, 0.14), Vector3(0.4, 0.034, 0.39), GOLD, "wheel", zero, head)
@@ -423,12 +477,13 @@ func build_driver(helmet: int, paint: String):
 		part(Vector3(side * 0.142, -0.049, -0.357), Vector3(0.086, 0.099, 0.04), hair, "ball", tilt, head)
 		part(Vector3(side * 0.142, 0.035, -0.362), Vector3(0.148, 0.032, 0.042), hair, "ball", tilt, head)
 		part(Vector3(side * 0.32, -0.07, -0.16), Vector3(0.105, 0.65, 0.21), hair, "ball", tilt, head)
+		part(Vector3(side * 0.135, -0.032, -0.378), Vector3.ONE * 0.026, WHITE, "ball", zero, head)
 		part(
-			Vector3(side * 0.12, -0.24, 0.53),
-			Vector3(0.07, 1.01, 0.045),
-			trim,
-			"box",
-			Vector3(-0.32, 0, side * 0.18),
+			Vector3(side * 0.19, 0.2, 0.43),
+			Vector3(0.4, 0.044, 0.058),
+			GOLD,
+			"ball",
+			Vector3(0, side * 0.54, side * 0.44),
 			head
 		)
 		if helmet:
@@ -530,4 +585,7 @@ func drive(m, dt: float, active: bool, side: float):
 	chassis.position.y = -compression
 	chassis.rotation.z = m.steer * 0.055 * m.speed / 45
 	head.rotation = Vector3(-compression * 1.4, -0.34 * m.steer + 0.48 * m.slip, 0.13 * m.steer)
+	var wind := clampf(m.speed / 50.0, 0, 1)
+	var sweep := Vector3(-0.41 - sin(spin) * 0.035, 0, 0.38 * m.steer - 0.46 * m.slip)
+	locks.rotation = locks.rotation.lerp(sweep * wind, 1.0 - exp(-dt * 8.0))
 	fire.scale.z = (1.15 if m.nitro else 0.63) + 0.1 * sin(spin * 2)

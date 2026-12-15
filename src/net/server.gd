@@ -2,6 +2,7 @@ extends "res://src/net/transport.gd"
 const League = preload("res://src/net/league.gd")
 const Room = preload("res://src/net/room.gd")
 const Circuit = preload("res://src/track/circuit.gd")
+var digest := simulation_digest()
 var league: League
 var tracks := [Circuit.new(0), Circuit.new(1), Circuit.new(2)]
 var pending := {}
@@ -9,7 +10,8 @@ var ids := {}
 var online := {}
 var rooms := {}
 var membership := {}
-var queues := [[], []]
+var reports := {}
+var queues := [[], [], [], [], []]
 var serial := 0
 var check := 0.0
 
@@ -26,7 +28,7 @@ func listen(address: String, port := PORT, path := "user://league.cfg") -> Error
 
 func challenge(client: int):
 	pending[client] = crypto.generate_random_bytes(32)
-	send(client, ["challenge", PROTOCOL, pending[client]])
+	send(client, ["challenge", PROTOCOL, pending[client], digest])
 
 
 func login(client: int, msg: Array):
@@ -45,7 +47,9 @@ func login(client: int, msg: Array):
 	league.register(id)
 	ids[client] = id
 	online[id] = client
-	if membership.has(id):
+	if reports.has(id):
+		send(client, reports[id].packet)
+	elif membership.has(id):
 		begin_for(id, membership[id])
 	else:
 		lobby(id)
@@ -57,8 +61,10 @@ func drop(client: int):
 		return
 	var id: String = ids[client]
 	online.erase(id)
+	clear_invitations(id)
 	ids.erase(client)
-	leave(id)
+	if not reports.has(id):
+		leave(id)
 
 
 func leave(id: String):
@@ -67,7 +73,13 @@ func leave(id: String):
 	if not membership.has(id):
 		return
 	var room: Room = membership[id]
+	if room.matched and not room.race:
+		cancel(room, "有车手取消了匹配")
+		return
 	if room.race:
+		if room.loading > 0:
+			room.ready.erase(id)
+			loading_status(room)
 		var control = room.inputs[room.users.find(id)]
 		control.flags = 0
 		control.turn = 0.0
@@ -75,8 +87,10 @@ func leave(id: String):
 		return
 	membership.erase(id)
 	room.users.erase(id)
-	if room.owner == id and room.users:
-		room.owner = room.users[0]
+	if room.owner == id:
+		revoke(room)
+		if room.users:
+			room.owner = room.users[0]
 	room.ready.clear()
 	if room.users.is_empty():
 		rooms.erase(room.code)
@@ -84,20 +98,60 @@ func leave(id: String):
 		refresh(room)
 
 
+func queue_for(id: String) -> int:
+	for i in queues.size():
+		if id in queues[i]:
+			return i
+	return -1
+
+
+func offer(room: Room):
+	for id in room.users:
+		send(
+			online[id],
+			[
+				"offer",
+				room.code,
+				room.route,
+				room.mode,
+				room.ranked,
+				room.users,
+				room.ready,
+				room.confirmation
+			]
+		)
+
+
+func loading_status(room: Room):
+	for id in room.users:
+		if online.has(id):
+			send(online[id], ["loading", room.serial, room.ready.size()])
+
+
+func cancel(room: Room, reason: String):
+	rooms.erase(room.code)
+	for id in room.users:
+		membership.erase(id)
+		if online.has(id):
+			lobby(id, reason)
+
+
 func lobby(id: String, notice := ""):
 	var listings := []
 	for r in rooms.values():
-		if not r.race and not r.hidden and r.users.size() < 8:
+		if not r.race and not r.matched and not r.hidden and r.users.size() < 8:
 			listings.append([r.code, r.route, r.users.size(), r.mode, r.laps])
 	var info := league.summary(id)
 	info.rooms = listings
 	info.message = notice
-	info.queue = 1 if id in queues[0] else (2 if id in queues[1] else 0)
+	info.queue = queue_for(id)
 	send(online[id], ["lobby", info])
 
 
 func refresh(room: Room):
 	for id in room.users:
+		if reports.has(id):
+			continue
 		send(online[id], ["room", room.code, room.route, room.users, room.ready, room.rules()])
 
 
@@ -113,6 +167,7 @@ func create_room(route: int, ranked: bool) -> Room:
 func join_room(id: String, room: Room):
 	if not room.users:
 		room.owner = id
+	clear_invitations(id)
 	membership[id] = room
 	room.users.append(id)
 	room.ready.clear()
@@ -123,10 +178,80 @@ func begin_for(id: String, room: Room):
 
 
 func launch(room: Room):
+	revoke(room)
 	serial += 1
 	room.begin(tracks[room.route], serial)
 	for id in room.users:
 		begin_for(id, room)
+
+
+func revoke(room: Room):
+	var invited := room.invitations.keys()
+	room.invitations.clear()
+	for id in invited:
+		contacts(id, "房间邀请已撤销")
+
+
+func clear_invitations(id: String):
+	for room in rooms.values():
+		room.invitations.erase(id)
+
+
+func related(id: String, other: String) -> bool:
+	var p = league.players[id]
+	return other != id and (other in p.friends or (p.team != "" and league.players[other].team == p.team))
+
+
+func status(id: String) -> String:
+	if not online.has(id):
+		return "离线"
+	if reports.has(id):
+		return "结算中"
+	if membership.has(id):
+		var room: Room = membership[id]
+		if room.race:
+			return "比赛中"
+		return "匹配中" if room.matched else "房间中"
+	return "匹配中" if queue_for(id) >= 0 else "大厅"
+
+
+func contacts(id: String, notice := ""):
+	var p = league.players[id]
+	var list := {}
+	for other in p.friends + p.requests + p.invites:
+		list[other] = []
+	if p.team:
+		for other in league.players:
+			if other != id and league.players[other].team == p.team:
+				list[other] = []
+	for other in list:
+		var tags := []
+		if other in p.friends:
+			tags.append("好友")
+		if other in p.requests:
+			tags.append("好友申请")
+		if other in p.invites:
+			tags.append("入队邀请")
+		if p.team and league.players[other].team == p.team:
+			tags.append("队长" if other == p.team else "队友")
+		list[other] = [status(other) if related(id, other) else "", tags]
+	var offers := {}
+	for room in rooms.values():
+		if id in room.invitations and related(id, room.owner):
+			offers[room.owner] = [room.code, room.route, room.mode]
+	send(online[id], ["contacts", list, offers, p.team, notice])
+
+
+func invite_driver(id: String, room: Room, other: String):
+	if other not in online or not related(id, other) or status(other) != "大厅":
+		contacts(id, "只能邀请大厅中的好友或队友")
+		return
+	if room.users.size() >= 8:
+		contacts(id, "房间已满")
+		return
+	room.invitations[other] = 30.0
+	contacts(other, "收到房间邀请，请在 30 秒内回应")
+	contacts(id, "已发出房间邀请")
 
 
 func receive(client: int, msg: Array):
@@ -137,13 +262,24 @@ func receive(client: int, msg: Array):
 		return
 	var id: String = ids[client]
 	var room: Room = membership.get(id)
+	if reports.has(id):
+		if action not in ["rejoin", "refresh"] or msg.size() != 2 or msg[1] != reports[id].packet[1]:
+			return
+		reports.erase(id)
+		if action == "rejoin" and room:
+			refresh(room)
+		else:
+			leave(id)
+			lobby(id)
+		return
 	if room and room.race:
 		if msg.size() < 2 or msg[1] != room.serial:
 			return
 		match action:
 			"loaded":
-				if id not in room.ready:
+				if room.loading > 0 and id not in room.ready:
 					room.ready.append(id)
+					loading_status(room)
 			"input":
 				if msg.size() == 5 and msg[2] is int and msg[3] is float and msg[4] is int:
 					room.control(id, msg[2], msg[3], msg[4])
@@ -162,12 +298,28 @@ func receive(client: int, msg: Array):
 				if not d.finish and d.safe <= 0 and room.countdown == 0:
 					d.recover(room.race.track)
 		return
+	if room and room.matched:
+		if action == "leave":
+			cancel(room, "有车手取消了匹配")
+		elif action == "confirm" and msg.size() == 2 and msg[1] == room.code and id not in room.ready:
+			room.ready.append(id)
+			if room.ready.size() == room.users.size():
+				launch(room)
+			else:
+				offer(room)
+		return
 	if action == "leave":
 		leave(id)
 		lobby(id)
 		return
 	var arg: String = msg[1] if msg.size() == 2 and msg[1] is String else ""
+	if action == "contacts":
+		contacts(id)
+		return
 	if room:
+		if action == "room_invite" and id == room.owner:
+			invite_driver(id, room, arg)
+			return
 		if action == "ready":
 			if id in room.ready:
 				room.ready.erase(id)
@@ -191,10 +343,12 @@ func receive(client: int, msg: Array):
 					if arg == id or arg not in room.users:
 						return
 					if action == "transfer":
+						revoke(room)
 						room.owner = arg
 					elif action == "kick_room":
 						leave(arg)
-						lobby(arg, "已被移出房间")
+						if not reports.has(arg):
+							lobby(arg, "已被移出房间")
 						return
 					else:
 						var i := room.users.find(id)
@@ -208,65 +362,120 @@ func receive(client: int, msg: Array):
 			return
 		refresh(room)
 		return
-	if id in queues[0] or id in queues[1]:
+	if queue_for(id) >= 0:
 		return
 	match action:
+		"accept_room", "decline_room":
+			room = rooms.get(arg)
+			if not room or not room.invitations.has(id) or not related(id, room.owner):
+				contacts(id, "房间邀请已失效")
+				return
+			room.invitations.erase(id)
+			if action == "decline_room" or room.users.size() >= 8:
+				contacts(id, "已拒绝邀请" if action == "decline_room" else "房间已满")
+				return
+			join_room(id, room)
+			refresh(room)
 		"create", "join":
 			room = create_room(0, false) if action == "create" else rooms.get(arg)
-			if not room or room.race or room.users.size() >= 8:
+			if not room or room.matched or room.race or room.users.size() >= 8:
 				lobby(id, "房间不可加入")
 				return
 			join_room(id, room)
 			refresh(room)
 		"quick", "ranked":
-			var q: Array = queues[int(action == "ranked")]
-			if not q:
-				q.append(id)
+			if action == "quick" and arg not in ["0", "1", "2", "3"]:
+				return
+			var index := RANKED if action == "ranked" else int(arg)
+			var q: Array = queues[index]
+			clear_invitations(id)
+			q.append(id)
+			if q.size() < MATCH_SIZE[index]:
 				lobby(id)
-			else:
-				room = create_room(randi_range(0, 2), action == "ranked")
-				join_room(q.pop_front(), room)
-				join_room(id, room)
-				launch(room)
+				return
+			room = create_room(randi_range(0, tracks.size() - 1), index == RANKED)
+			room.matched = true
+			room.mode = 0 if room.ranked else index
+			for driver in q:
+				join_room(driver, room)
+			q.clear()
+			offer(room)
+		"standings":
+			if msg.size() != 4 or not (msg[1] is int and msg[2] is int and msg[3] is int):
+				return
+			if msg[1] < -1 or msg[1] >= tracks.size() or msg[2] < 0 or msg[2] > league.history.size():
+				return
+			send(client, ["standings", league.standings(id, msg[1], msg[2], msg[3])])
 		"refresh":
 			lobby(id)
 		"friend", "remove", "found", "leave_team", "invite", "accept", "kick":
-			lobby(id, league.social(id, action, arg))
-			if online.has(arg) and not membership.has(arg):
+			var result := league.social(id, action, arg)
+			lobby(id, result)
+			contacts(id, result)
+			if online.has(arg) and not membership.has(arg) and not reports.has(arg):
 				lobby(arg)
+				contacts(arg)
+
+
+func settle(room: Room):
+	var order := []
+	for d in room.race.order:
+		order.append([room.users[d.id], d.finish])
+	var delta := 0
+	if room.ranked and order[0][1]:
+		delta = league.settle(order, room.route)
+	var winner := room.race.winner()
+	var scores := room.race.scores()
+	for id in room.users:
+		if room.matched:
+			membership.erase(id)
+		var info := league.summary(id)
+		if room.ranked:
+			info.delta = delta if id == order[0][0] else -delta
+		var packet := ["finish", room.serial, order, info, winner, scores, room.rules(), not room.matched]
+		reports[id] = {"packet": packet, "remaining": 60.0}
+		if online.has(id):
+			send(online[id], packet)
+	if room.matched:
+		rooms.erase(room.code)
+	else:
+		room.race = null
+		room.ready.clear()
+		room.inputs.clear()
 
 
 func tick(dt: float):
 	poll()
+	for id in reports.keys():
+		if not online.has(id):
+			reports[id].remaining -= dt
+			if reports[id].remaining <= 0:
+				reports.erase(id)
+				leave(id)
 	check -= dt
 	if check <= 0:
 		league.rollover(Time.get_date_string_from_system(true).left(7))
 		check = 30
 	for room in rooms.values():
 		if not room.race:
+			for id in room.invitations.keys():
+				room.invitations[id] -= dt
+				if room.invitations[id] <= 0:
+					room.invitations.erase(id)
+					contacts(id, "房间邀请已过期")
+			if room.matched:
+				room.confirmation -= dt
+				if room.confirmation <= 0:
+					cancel(room, "匹配确认超时，本局未开始")
+			continue
+		if room.loading > 0 and room.ready.size() < room.users.size():
+			room.loading -= dt
+			if room.loading <= 0:
+				cancel(room, "赛道加载超时，本局未开始，未计分")
 			continue
 		room.tick(dt)
 		if room.race.done:
-			var order := []
-			for d in room.race.order:
-				order.append([room.users[d.id], d.finish])
-			if room.ranked and order[0][1]:
-				league.settle(order[0][0], order[1][0])
-			for id in room.users:
-				membership.erase(id)
-				if online.has(id):
-					send(
-						online[id],
-						[
-							"finish",
-							room.serial,
-							order,
-							league.summary(id),
-							room.race.winner(),
-							room.race.scores()
-						]
-					)
-			rooms.erase(room.code)
+			settle(room)
 		elif room.loading <= 0 and room.frame % 6 == 0:
 			var packet := ["state", room.serial, room.snapshot()]
 			for id in room.users:

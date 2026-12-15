@@ -108,14 +108,15 @@ func _initialize():
 	for r in racers:
 		assert(r.state == "racing" and r.race.teams)
 		r.send(1, ["loaded", a.serial])
+	var race = room.race
 	pump(19000)
 	assert(a.state == "podium" and a.results.back()[1] > 0)
 	var lost := host.link.lost
 	var total := host.link.sent
 	for r in racers:
-		assert(r.results == a.results and r.scores == room.race.scores() and r.winner == room.race.winner())
+		assert(r.results == a.results and r.scores == race.scores() and r.winner == race.winner())
 		for i in 4:
-			assert(r.results[i][0] == room.users[room.race.order[i].id])
+			assert(r.results[i][0] == room.users[race.order[i].id])
 		lost += r.link.lost
 		total += r.link.sent
 		r.close()

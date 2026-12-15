@@ -17,6 +17,16 @@ func run():
 		var world := World.new()
 		root.add_child(world)
 		world.build(track)
+		for site in track.terrain.towers:
+			var center := track.sample_at(site.x, site.y)
+			var clearance := INF
+			for i in track.points.size():
+				var closest := Geometry2D.get_closest_point_to_segment(
+					center, track.points[i - 1], track.points[i]
+				)
+				clearance = minf(clearance, center.distance_to(closest))
+			assert(clearance > track.WIDTH + 14.0, "Tower overlaps route %d at %s" % [model, site])
+		assert(world.pavilions.rotors.size() == (track.terrain.towers.size() if model == 0 else 0))
 		var race := Session.new(track, Session.TRIAL, 3, 0, 1, model, Motor.DEFAULTS)
 		for helmet in 2:
 			world.prepare_grid(race, 0, helmet, true)
@@ -31,7 +41,14 @@ func run():
 			m.drift = 1
 			m.steer = 1
 			m.nitro = 1
+			race.elapsed = 1.0
 			world.sync(race, true, [], DT)
+			for rotor in world.pavilions.rotors:
+				assert(is_equal_approx(rotor.rotation.z, 0.48))
+			assert(kart.locks.rotation.x < 0 and kart.locks.rotation.z > 0)
+			assert(
+				kart.locks.mesh == ghost.locks.mesh if helmet == 0 else kart.locks.mesh != ghost.locks.mesh
+			)
 			assert(kart.fire.visible and kart.smoke[0].emitting)
 			assert(kart.wheels.size() == 4 and kart.wheels[3].rotation.x < 0)
 			assert(kart.hubs[0].rotation.y < 0 and kart.hubs[1].rotation.y == 0)

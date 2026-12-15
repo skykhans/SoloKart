@@ -33,8 +33,41 @@ func run():
 	game.hud.mouse_mode = false
 	game.open("garage")
 	await capture("garage")
+	game.orbit = 5.7
+	await capture("front")
+	game.open("settings")
+	await capture("settings")
 	game.open("school")
 	await capture("school")
+	game.online.menu("modes")
+	game.adjust("匹配玩法", -1)
+	await capture("match")
+	var league = preload("res://src/net/league.gd").new("")
+	for i in 11:
+		var id := str(i).sha256_text().left(12)
+		league.register(id)
+		league.players[id].games = 5
+		league.players[id].points = 1300 - i * 40
+	var client = preload("res://src/net/client.gd").new()
+	client.identity = "3".sha256_text().left(12)
+	client.info = league.summary(client.identity)
+	client.standings = league.standings(client.identity, -1, 0, 0)
+	game.online.set_physics_process(false)
+	game.online.client = client
+	game.online.menu("board")
+	await capture("board")
+	game.online.menu("social")
+	for i in 6:
+		var contact := str(i + 20).sha256_text().left(12)
+		client.contacts[contact] = [["房间中", "大厅", "比赛中", "离线"][i % 4], ["好友", "队友"]]
+	client.offers[game.online.contact()] = ["123456", 1, 3]
+	client.social_notice = "收到房间邀请，请在 30 秒内回应"
+	await capture("social")
+	for i in 4:
+		game.adjust("选择联系人", 1)
+	assert(game.online.contact() == client.contacts.keys()[4])
+	game.online.client = null
+	game.online.view = ""
 	game.open("home")
 	for i in 3:
 		game.cfg.route = i

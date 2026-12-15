@@ -33,7 +33,8 @@ def render(engine, soak):
         args = [str(engine), '--path', str(root), '--audio-driver', 'Dummy',
                 '--disable-vsync', '--max-fps', '120', '--script', 'tests/render.gd',
                 '--log-file', str(log_path)]
-        args += ['--', '--soak'] if soak else ['--quit-after', '600']
+        if soak:
+            args += ['--', '--soak']
         si = Startup(size=c.sizeof(Startup), desktop=name, flags=1, show=0)
         pi = Process()
         cmd = c.create_unicode_buffer(subprocess.list2cmdline(args))
@@ -47,10 +48,13 @@ def render(engine, soak):
                 kernel.TerminateProcess(handle, 1)
                 kernel.WaitForSingleObject(handle, 5000)
                 raise TimeoutError('Render test timed out')
+            code = w.DWORD()
+            if not kernel.GetExitCodeProcess(handle, c.byref(code)):
+                raise c.WinError(c.get_last_error())
             log = log_path.read_text(encoding='utf8')
             print(log[-1400:])
-            if 'RENDER PASS' not in log or 'ERROR:' in log:
-                raise RuntimeError(f'Check {log_path}')
+            if code.value or 'RENDER PASS' not in log or 'ERROR:' in log:
+                raise RuntimeError(f'Godot exit {code.value:#x}, check {log_path}')
         finally:
             kernel.CloseHandle(handle)
     finally:

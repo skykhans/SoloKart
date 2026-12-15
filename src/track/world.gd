@@ -2,6 +2,7 @@ extends "res://src/visual/geometry.gd"
 
 const KartView = preload("res://src/kart/kart_view.gd")
 static var aggregate: ImageTexture
+var pavilions := preload("res://src/track/pavilions.gd").new()
 var marks := MultiMesh.new()
 var mark_cursor := 0
 var contacts := {}
@@ -21,6 +22,7 @@ func build(course):
 	sky.set_shader_parameter("mountains", preload("res://assets/world/clouds.png"))
 	var tone := Color(["fffaf3", "ffc1a2", "97b8eb"][track.index])
 	sky.set_shader_parameter("tint", tone)
+	sky.set_shader_parameter("aurora", track.index == 2)
 	sun.light_color = tone
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
@@ -78,6 +80,13 @@ func v3(p: Vector2, y: float) -> Vector3:
 	return Vector3(p.x, y, p.y)
 
 
+func near_tower(distance: float, side: int) -> bool:
+	for site in track.terrain.towers:
+		if site.y * side > 0 and fposmod(site.x - distance, track.length_m) < 64:
+			return true
+	return false
+
+
 func build_road():
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -129,7 +138,7 @@ func build_road():
 				part(v3(pt, y + 0.76), Vector3(0.52, 1.43, 0.52), "76867e", "box", rot)
 				part(v3(pt, y + 1.36), Vector3(0.61, 0.08, 0.61), GOLD, "box", rot)
 				part(v3(pt, y + 1.55), Vector3(0.64, 0.21, 0.64), "9daaa2", "box", rot)
-			if i % 16 == 0:
+			if i % 16 == 0 and not near_tower(mid, side):
 				var pole: Vector3 = v3(pt, y) + Basis.from_euler(rot).x * side * 0.54
 				part(pole + Vector3.UP * 3, Vector3(0.09, 6, 0.09), "643b25")
 				part(pole + Vector3.UP * 6, Vector3.ONE * 0.28, GOLD, "ball")
@@ -279,6 +288,8 @@ func prepare_grid(race, paint, helmet, ghost, users := [], slot := 0):
 
 
 func sync(race, active: bool, ghost: PackedVector4Array, dt: float):
+	for rotor in pavilions.rotors:
+		rotor.rotation.z = race.elapsed * 0.48
 	for d in race.drivers:
 		var k = karts[d.id]
 		var m = d.car
@@ -342,6 +353,7 @@ func trace_wheels(id: int, kart: Node3D, distance: float):
 
 
 func build_landmarks():
+	pavilions.build(self, track)
 	for sector in range(1, 4):
 		var s: float = track.length_m * sector / 4
 		var rot := Vector3(0, -Vector2.UP.angle_to(track.tangent(s)), 0)

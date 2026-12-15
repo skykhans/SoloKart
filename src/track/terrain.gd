@@ -1,6 +1,7 @@
 extends Resource
 
 ## Distance and elevation are metres. The ramp crest is snapped to a road vertex.
+@export var towers: Array[Vector3] = []  # distance, lateral offset, storeys
 @export var hills: Array[Vector3] = []  # start, length, rise
 @export var crest := 0.0
 @export var incline := 0.16

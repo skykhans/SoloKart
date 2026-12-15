@@ -7,6 +7,11 @@ var state := "connecting"
 var error := ""
 var key: CryptoKey
 var info := {}
+var standings := {}
+var contacts := {}
+var offers := {}
+var team := ""
+var social_notice := ""
 var room_code := ""
 var route := 0
 var users := []
@@ -22,6 +27,9 @@ var scores := []
 var countdown := 3.0
 var race: Session
 var results := []
+var can_return := false
+var waiting := 0.0
+var loaded := 0
 var timeout := 10.0
 var offsets := []
 var age := 0.0
@@ -59,6 +67,10 @@ func tick(dt: float):
 	if timeout <= 0 or peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 		fail("连接中断，请重新连接")
 	age += dt
+	if state == "queue":
+		waiting += dt
+	elif state == "offer":
+		waiting = maxf(0, waiting - dt)
 
 
 func command(action: String, arg := ""):
@@ -81,6 +93,9 @@ func receive(id: int, msg: Array):
 			if msg[1] != PROTOCOL:
 				fail("版本不匹配")
 				return
+			if msg[3] != simulation_digest():
+				fail("赛道或车辆配置不一致，请使用同一发行包")
+				return
 			send(
 				1,
 				[
@@ -92,10 +107,35 @@ func receive(id: int, msg: Array):
 			)
 		"error":
 			fail(msg[1])
+		"contacts":
+			contacts = msg[1]
+			offers = msg[2]
+			team = msg[3]
+			if msg[4]:
+				social_notice = msg[4]
+		"standings":
+			standings = msg[1]
 		"lobby":
 			info = msg[1]
-			state = "queue" if info.queue else "lobby"
+			if state != "queue":
+				waiting = 0.0
+			state = "queue" if info.queue >= 0 else "lobby"
+			if state == "queue":
+				offers.clear()
+		"offer":
+			room_code = msg[1]
+			route = msg[2]
+			rules = {"mode": msg[3]}
+			ranked = msg[4]
+			users = msg[5]
+			ready = msg[6]
+			waiting = msg[7]
+			state = "offer"
+		"loading":
+			if state == "racing" and msg[1] == serial:
+				loaded = msg[2]
 		"room":
+			offers.clear()
 			room_code = msg[1]
 			route = msg[2]
 			users = msg[3]
@@ -111,6 +151,7 @@ func receive(id: int, msg: Array):
 			slot = users.find(identity)
 			race = Session.new(Circuit.new(route), rules.mode, rules.laps, 0, users.size(), 0, Motor.DEFAULTS)
 			frame = -1
+			loaded = 0
 			seq = 0
 			pending_inputs.clear()
 			countdown = 3
@@ -154,8 +195,11 @@ func receive(id: int, msg: Array):
 			if msg[1] == serial and state == "racing":
 				race.speak("道具已使用" if msg[2] else "当前无法使用，检查目标或冷却")
 		"finish":
-			if msg[1] != serial:
+			if state != "connecting" and (state != "racing" or msg[1] != serial):
 				return
+			serial = msg[1]
+			rules = msg[6]
+			can_return = msg[7]
 			results = msg[2]
 			info = msg[3]
 			winner = msg[4]

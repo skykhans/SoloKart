@@ -1,11 +1,13 @@
 extends Control
 const RELICS = preload("res://assets/ui/relics.png")
-const RELIC_IDS := [0, 29, 30, 31, 16, 17, 18, 19, 20, 21, 34, 10, 13, 12, 36, 11]
+const RELIC_IDS := [
+	0, 29, 30, 31, 16, 17, 18, 19, 20, 21, 34, 10, 13, 12, 36, 11,
+	14, 15, 23, 24, 25, 26, 27, 28, 32, 33, 35, 37, 38, 39, 45, 46
+]
 const HOME = preload("res://assets/ui/home.png")
 const SEALS = preload("res://assets/ui/seals.png")
 const CREST = preload("res://assets/branding/icon.svg")
 const LOGO = preload("res://assets/branding/logo.svg")
-const ICONS = preload("res://assets/ui/icons.svg")
 const SYMBOL := {
 	"快速开赛": 0,
 	"联机大厅": 1,
@@ -22,10 +24,10 @@ const SYMBOL := {
 	"继续比赛": 11,
 	"重新开赛": 15,
 	"再来一局": 15,
-	"退出本局": 43,
+	"退出本局": 9,
 	"重试": 15,
-	"下一课": 47,
-	"下一站": 47,
+	"下一课": 11,
+	"下一站": 11,
 	"再战巡回杯": 15,
 	"返回大厅": 12,
 	"返回学院": 12,
@@ -33,7 +35,8 @@ const SYMBOL := {
 	"返回操作设置": 12,
 	"返回联机大厅": 12,
 	"回到房间": 12,
-	"下一页": 47,
+	"返回原房间": 35,
+	"下一页": 11,
 	"上一页": 12,
 	"选择课程": 7,
 	"自由训练": 34,
@@ -72,15 +75,31 @@ const SYMBOL := {
 	"连接服务器": 1,
 	"断开连接": 9,
 	"快速匹配": 16,
+	"匹配玩法": 3,
+	"开始匹配": 16,
+	"确认参赛": 13,
 	"排位匹配": 3,
 	"创建房间": 35,
 	"加入房间": 11,
 	"好友与车队": 6,
+	"选择联系人": 6,
+	"邀请车手": 1,
+	"邀请进房": 35,
+	"接受房间邀请": 13,
+	"拒绝房间邀请": 14,
+	"车队管理": 5,
+	"返回好友列表": 12,
+	"申请 / 接受好友": 7,
+	"创建车队": 0,
+	"邀请好友入队": 1,
+	"接受入队邀请": 13,
 	"赛季排行": 38,
+	"榜单类型": 3,
+	"回到联机大厅": 35,
 	"刷新列表": 15,
 	"取消匹配": 14,
 	"准备 / 取消准备": 13,
-	"离开房间": 43,
+	"离开房间": 9,
 	"更换赛道": 33,
 	"切换玩法": 3,
 	"切换圈数": 0,
@@ -92,7 +111,7 @@ const SYMBOL := {
 	"加速视野": 45,
 	"油门": 32,
 	"左转": 12,
-	"右转": 47,
+	"右转": 11,
 	"漂移": 34,
 	"氮气": 16,
 	"使用道具": 36,
@@ -214,20 +233,48 @@ func minimap(track, center, zoom, live):
 	draw_colored_polygon([pos + f * 10, pos + f.rotated(2.25) * 9, pos + f.rotated(-2.25) * 9], CYAN)
 
 
-func icon(id: int, center: Vector2, size: int, color: Color, title := ""):
-	var rect := Rect2(center - Vector2.ONE * size * 0.5, Vector2.ONE * size)
-	var slot := RELIC_IDS.find(id)
-	if slot >= 0 and size >= 20:
-		var cell := RELICS.get_size() * 0.242
-		var source := Rect2(
-			Vector2(0.017, 0.017) * RELICS.get_size() + Vector2(slot % 4, slot / 4) * cell, cell
-		)
-		draw_texture_rect_region(RELICS, rect.grow(5), source)
-	elif id in range(1, 10):
+func draw_standings(online):
+	var data: Dictionary = online.client.standings
+	if not data:
+		text(607, 194, "读取中…", 19)
+		return
+	var title := "赛季积分" if data.route < 0 else "排位单圈纪录"
+	text(607, 184, "%s    %s" % [online.board_title(), title], 21, GOLD)
+	text(1144, 184, "%d / %d" % [data.page + 1, data.pages], 19, DIM, true)
+	var personal := "未上榜"
+	if data.personal:
+		personal = "第 %d 名    %s" % [data.personal[0], online.board_score(data.personal[1])]
+	box(595, 202, 610, 47, PANEL)
+	text(612, 232, "我的成绩    " + personal, 19, CYAN)
+	text(1052, 232, "荣誉星 %d" % online.client.info.stars, 19, GOLD)
+	if not data.entries:
+		text(900, 349, "暂无排位成绩", 22, DIM, true)
+	for i in data.entries.size():
+		var entry: Array = data.entries[i]
+		var y: int = 286 + i * 42
+		var mine: bool = entry[1] == online.client.identity
+		if mine:
+			box(595, y - 26, 610, 37, Color("236053"))
+		text(639, y, str(entry[0]), 20, GOLD if entry[0] <= 3 else DIM, true)
+		text(700, y, entry[1], 19, CYAN if mine else WHITE)
+		text(888, y, online.board_score(entry[2]), 19, GOLD if mine else WHITE)
+		if data.route < 0:
+			text(1030, y, entry[3], 18, DIM)
+		if mine:
+			icon(6, Vector2(1174, y - 7), 22, "你")
+
+
+func icon(id: int, center: Vector2, size: int, title := ""):
+	var extent := Vector2.ONE * (size + 12)
+	var rect := Rect2(center - extent * 0.5, extent)
+	if id in range(1, 10):
 		seal(id, center, size + 7)
 	else:
-		draw_texture_rect_region(ICONS, rect, Rect2(id % 8 * 96, id / 8 * 96, 96, 96), color)
-	if title and mouse_mode and rect.grow(4).has_point(pointer):
+		var slot := RELIC_IDS.find(id)
+		var cell := RELICS.get_size() / Vector2(4, 8)
+		var source := Rect2(Vector2(slot % 4, slot / 4) * cell, cell)
+		draw_texture_rect_region(RELICS, rect, source)
+	if title and mouse_mode and rect.has_point(pointer):
 		tooltip = title
 		anchor = center
 
@@ -260,7 +307,7 @@ func home_button(i: int):
 				],
 				GOLD
 			)
-		icon(0, center, 48, GOLD)
+		icon(0, center, 48)
 	else:
 		if active:
 			draw_circle(center, 49, Color("7cffe195"), true, -1, true)
@@ -286,7 +333,7 @@ func button(i: int, x: int, y: int, w: int):
 	box(x, y, w, 46, GOLD if selected else (Color("326658") if hover else PANEL))
 	if SYMBOL.has(row):
 		var cx := x + (37 if val else w / 2)
-		icon(SYMBOL[row], Vector2(cx, y + 23), 28, INK if selected else CYAN)
+		icon(SYMBOL[row], Vector2(cx, y + 23), 28)
 		if hover or (selected and not mouse_mode and Time.get_ticks_msec() < focus_until):
 			tooltip = row
 			anchor = Vector2(cx, y + 18)
@@ -298,10 +345,12 @@ func button(i: int, x: int, y: int, w: int):
 	elif val:
 		text(x + w - 112, y + 30, val, 18, INK if selected else CYAN, true)
 		if game.page != "bindings":
-			icon(12, Vector2(x + w - 201, y + 23), 16, INK if selected else DIM)
-			icon(47, Vector2(x + w - 23, y + 23), 16, INK if selected else DIM)
+			for side in [-1, 1]:
+				var tip := Vector2(x + w - 112 + side * 89, y + 23)
+				var inset := tip - Vector2(side * 9, 0)
+				draw_colored_polygon([tip, inset + Vector2(0, 6), inset - Vector2(0, 6)], INK if selected else GOLD)
 	elif not SYMBOL.has(row):
-		icon(47, Vector2(x + w - 36, y + 23), 20, INK if selected else DIM)
+		icon(11, Vector2(x + w - 36, y + 23), 20)
 
 
 func _draw():
@@ -370,9 +419,9 @@ func menus():
 		)
 	if right and page != "network":
 		box(1010, 44, 222, 48)
-		icon(10, Vector2(1037, 68), 26, GOLD, "金币")
+		icon(10, Vector2(1037, 68), 26, "金币")
 		text(1057, 75, str(c.coins), 17, GOLD)
-		icon(3, Vector2(1155, 68), 26, GOLD, "胜场")
+		icon(3, Vector2(1155, 68), 26, "胜场")
 		text(1177, 75, str(c.wins), 17, GOLD)
 	match page:
 		"network":
@@ -385,15 +434,22 @@ func menus():
 				"room": "赛前准备",
 				"members": "成员管理",
 				"queue": "匹配中",
+				"modes": "快速匹配",
+				"offer": "匹配成功",
 				"social": "好友与车队",
+				"team": "车队管理",
+				"invite": "邀请车手",
 				"podium": "比赛成绩",
 				"board": "赛季排行"
 			}
 			text(607, 141, labels[g.online.view], 30, CYAN)
-			var y := 281 if g.online.field.visible else 190
-			for line in g.online.lines():
-				text(607, y, line, 19)
-				y += 40
+			if g.online.view == "board":
+				draw_standings(g.online)
+			else:
+				var y := 281 if g.online.field.visible else 190
+				for line in g.online.lines():
+					text(607, y, line, 19)
+					y += 40
 		"practice":
 			var track = g.tracks[g.practice_route]
 			box(615, 115, 617, 500)
@@ -449,7 +505,7 @@ func menus():
 			text(598, 470, "车手等级  Lv.%d     经验  %d / 100" % [g.profile.rank_level(), c.xp % 100], 18, DIM)
 		"home":
 			box(605, 44, 365, 48)
-			icon(6, Vector2(634, 68), 25, CYAN, "车手等级")
+			icon(6, Vector2(634, 68), 25, "车手等级")
 			text(655, 75, str(g.profile.rank_level()), 18, WHITE)
 			box(696, 63, 121, 10, Color("49695e"))
 			if c.xp % 100:
@@ -457,7 +513,7 @@ func menus():
 			if mouse_mode and Rect2(696, 50, 121, 36).has_point(pointer):
 				tooltip = "经验 %d / 100" % (c.xp % 100)
 				anchor = Vector2(756, 68)
-			icon(2, Vector2(869, 68), 27, CYAN, "课程进度")
+			icon(2, Vector2(869, 68), 27, "课程进度")
 			text(894, 75, "%d / 7" % c.lessons.size(), 18, WHITE)
 			box(32, 579, 330, 79)
 			text(
@@ -518,8 +574,12 @@ func menus():
 			for i in 8:
 				var pos := Vector2(673 + i * 72, 557)
 				if g.paint == i:
-					draw_circle(pos, 23, WHITE)
-				draw_circle(pos, 18, Color(g.Session.COLORS[i]))
+					draw_arc(pos, 25, 0, TAU, 48, GOLD, 2, true)
+				var tint := Color(g.Session.COLORS[i])
+				draw_circle(pos, 21, GOLD, true, -1, true)
+				draw_circle(pos, 19, tint.darkened(0.45), true, -1, true)
+				draw_circle(pos + Vector2(0, -1), 17, tint, true, -1, true)
+				draw_arc(pos, 14, 3.6, 4.8, 16, tint.lightened(0.55), 3, true)
 			text(
 				650,
 				609,
@@ -565,7 +625,7 @@ func menus():
 		box(32, 666, 330, 40)
 		var labels := ["十字键", "A", "B"] if g.controls.pad else ["↑↓←→", "Enter", "Esc"]
 		for i in 3:
-			icon([25, 13, 12][i], Vector2(55 + 118 * i, 686), 22, CYAN, ["选择 / 修改", "确认", "返回"][i])
+			icon([25, 13, 12][i], Vector2(55 + 118 * i, 686), 22, ["选择 / 修改", "确认", "返回"][i])
 			text(73 + 118 * i, 692, labels[i], 16, WHITE)
 
 
@@ -593,7 +653,7 @@ func driving():
 	)
 	text(43, 110, stamp(r.elapsed), 37)
 	box(332, 26, 97, 108, GOLD)
-	icon(0, Vector2(380, 53), 30, INK, "圈数")
+	icon(0, Vector2(380, 53), 30, "圈数")
 	text(
 		380,
 		109,
@@ -667,12 +727,12 @@ func driving():
 			box(pos.x - 31, 617, 62, 62, PANEL)
 			if i < d.inventory.size():
 				var item: int = d.inventory[i]
-				icon(16 + item, pos, 42, GOLD if not i else CYAN, r.ITEMS[item])
+				icon(16 + item, pos, 42, r.ITEMS[item])
 			else:
-				icon(36, pos, 34, Color("49695e"), "空槽")
+				draw_arc(pos, 20, 0, TAU, 48, Color("64877a"), 2, true)
 			text(pos.x + 60, 655, g.controls.label(6 + i), 17, CYAN, true)
 	else:
-		icon(16, Vector2(61, 633), 31, CYAN, "氮气")
+		icon(16, Vector2(61, 633), 31, "氮气")
 		text(88, 639, g.controls.label(5), 18, CYAN)
 		for i in 2:
 			box(193 + i * 44, 620, 37, 23, CYAN if i < m.tanks else Color("49695e"))
@@ -725,7 +785,7 @@ func driving():
 	else:
 		box(448, 648, 384, 46)
 		for i in 3:
-			icon([34, 15, 23][i], Vector2(476 + 128 * i, 671), 25, GOLD, ["漂移", "复位", "暂停"][i])
+			icon([34, 15, 23][i], Vector2(476 + 128 * i, 671), 25, ["漂移", "复位", "暂停"][i])
 			text(
 				496 + 128 * i,
 				678,
@@ -733,7 +793,10 @@ func driving():
 				17,
 				WHITE
 			)
-	if g.countdown > 0 or r.elapsed < 0.65:
+	if g.online.client and g.online.client.frame < 0:
+		box(485, 145, 310, 65)
+		text(640, 187, "赛道加载    %d / %d" % [g.online.client.loaded, g.online.client.users.size()], 24, GOLD, true)
+	elif g.countdown > 0 or r.elapsed < 0.65:
 		box(565, 140, 150, 115)
 		text(640, 223, str(ceili(g.countdown)) if g.countdown > 0 else "GO", 65, GOLD, true)
 
