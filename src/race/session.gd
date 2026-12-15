@@ -1,9 +1,10 @@
 extends RefCounted
 
 const Motor = preload("res://src/kart/motor.gd")
-const MODES := ["个人竞速", "个人道具", "组队竞速", "组队道具", "计时赛", "巡回杯"]
+const MODES := ["个人竞速", "个人道具", "组队竞速", "组队道具", "计时赛", "巡回杯", "自由训练"]
 const TRIAL := 4
 const CUP := 5
+const PRACTICE := 6
 const NAMES := ["你", "阿澈", "栗子", "青柠", "流星", "小麦", "千夏", "白夜"]
 const COLORS := ["f33236", "2274ff", "ff8a12", "24c190", "c143ee", "ff66a7", "ffe61e", "30415a"]
 const SCORE := [10, 8, 6, 5, 4, 3, 2, 1]
@@ -76,11 +77,14 @@ var trap_id := 0
 var rng := RandomNumberGenerator.new()
 var message := ""
 var message_time := 0.0
-var samples := PackedVector3Array()
+var ranked := true
+var comparison := []
+var samples := PackedVector4Array()
 var tick_number := 0
 var drift_count := 0
 var minis := 0
 var uses := 0
+var partial_lap := false
 
 
 func _init(course, rule: int, laps: int, difficulty: int, count: int, model: int, tune: Array):
@@ -90,7 +94,7 @@ func _init(course, rule: int, laps: int, difficulty: int, count: int, model: int
 	level = difficulty
 	teams = mode in [2, 3]
 	items = mode in [1, 3]
-	if mode == TRIAL:
+	if mode in [TRIAL, PRACTICE]:
 		count = 1
 	else:
 		deadline = 90.0 * goal + 60
@@ -109,7 +113,8 @@ func _init(course, rule: int, laps: int, difficulty: int, count: int, model: int
 	if items:
 		for i in 9:
 			for lane in [-4, 0, 4]:
-				boxes.append({"pos": track.sample_at((i + 0.6) * track.length_m / 9, lane), "timer": 0.0})
+				var s: float = (i + 0.6) * track.length_m / 9
+				boxes.append({"pos": track.sample_at(s, lane), "height": track.height(s), "timer": 0.0})
 
 
 func speak(msg: String):
@@ -150,7 +155,12 @@ func use_item(d: Driver):
 			d.shield = 6.0
 		2:
 			trap_id += 1
-			traps[trap_id] = {"pos": d.car.pos - d.car.forward() * 2.2, "owner": d, "until": elapsed + 10}
+			traps[trap_id] = {
+				"pos": d.car.pos - d.car.forward() * 2.2,
+				"height": track.height(d.car.distance - 2.2),
+				"owner": d,
+				"until": elapsed + 10
+			}
 		3:
 			d.tow = target.id
 			d.car.nitro = 2.8
@@ -181,7 +191,7 @@ func update_items(dt: float):
 		for d in drivers:
 			if d.finish or d.inventory.size() == 2 or d.pickup > 0:
 				continue
-			if d.car.pos.distance_squared_to(box.pos) > 4.84:
+			if absf(d.car.altitude - box.height) > 2 or d.car.pos.distance_squared_to(box.pos) > 4.84:
 				continue
 			var pool: Array = [1, 2, 2, 5, 0] if order[0] == d else [0, 1, 2, 3, 4, 5]
 			if order.find(d) >= drivers.size() / 2.0:
@@ -198,7 +208,7 @@ func update_items(dt: float):
 			traps.erase(id)
 			continue
 		for d in drivers:
-			if enemy(trap.owner, d) and d.car.pos.distance_to(trap.pos) < 2.45:
+			if not d.car.airborne and enemy(trap.owner, d) and d.car.pos.distance_to(trap.pos) < 2.45:
 				d.hit(1.2)
 				traps.erase(id)
 				break
@@ -252,7 +262,7 @@ func drive_ai(d: Driver, dt: float):
 
 
 func separate(a: Driver, b: Driver):
-	if a.safe > 0 or b.safe > 0 or a.finish or b.finish:
+	if absf(a.car.altitude - b.car.altitude) > 1.8 or a.safe > 0 or b.safe > 0 or a.finish or b.finish:
 		return
 	var diff := b.car.pos - a.car.pos
 	if diff.length_squared() > 7.84:
@@ -276,24 +286,40 @@ func progress(d: Driver, previous: float, dt: float):
 		return
 	var time := elapsed - dt + dt * (gate - previous) / (d.car.distance - previous)
 	d.gates += 1
-	d.splits.append(time)
+	if mode != PRACTICE:
+		d.splits.append(time)
 	if d.gates % 4:
 		return
-	d.fastest = minf(d.fastest, time - (d.laps.back() if d.laps else 0.0))
+	var lap_time: float = time - (d.laps.back() if d.laps else 0.0)
+	if not partial_lap:
+		d.fastest = minf(d.fastest, lap_time)
 	d.laps.append(time)
-	if d.laps.size() == goal:
+	if mode == PRACTICE:
+		speak("已通过起点，开始完整圈计时" if partial_lap else "本圈 %.3f 秒    最佳 %.3f 秒" % [lap_time, d.fastest])
+		partial_lap = false
+		message_time = 3
+	elif d.laps.size() == goal:
 		d.finish = time
 		deadline = minf(deadline, time + 20)
 
 
-func tick(dt: float, turn: float, gas: bool, brake: bool, shift: bool, nitro: bool, auto_drive := false):
+func tick(
+	dt: float,
+	turn: float,
+	gas: bool,
+	brake: bool,
+	shift: bool,
+	nitro: bool,
+	auto_drive := false,
+	controls := []
+):
 	if done:
 		return
 	elapsed += dt
 	message_time -= dt
 	if mode == TRIAL and tick_number % 6 == 0:
 		var m := drivers[0].car
-		samples.append(Vector3(m.pos.x, m.travel + m.slip, m.pos.y))
+		samples.append(Vector4(m.pos.x, m.travel + m.slip, m.pos.y, m.altitude))
 	tick_number += 1
 	for d in drivers:
 		if d.finish:
@@ -322,7 +348,18 @@ func tick(dt: float, turn: float, gas: bool, brake: bool, shift: bool, nitro: bo
 		):
 			d.tow = -1
 			m.nitro = 0
-		if d.id or auto_drive:
+		if controls:
+			var c = controls[d.id]
+			m.tick(
+				dt,
+				track,
+				c.turn * (0.58 if d.unstable > 0 else 1.0),
+				bool(c.flags & 1),
+				bool(c.flags & 2),
+				bool(c.flags & 4),
+				bool(c.flags & 8) and not items
+			)
+		elif d.id or auto_drive:
 			drive_ai(d, dt)
 		else:
 			var sliding := m.drift

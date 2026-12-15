@@ -1,0 +1,146 @@
+extends RefCounted
+const Session = preload("res://src/race/session.gd")
+const Motor = preload("res://src/kart/motor.gd")
+const FIELDS := [
+	"travel",
+	"slip",
+	"speed",
+	"distance",
+	"steer",
+	"drift",
+	"drift_age",
+	"charge",
+	"tanks",
+	"mini_window",
+	"mini",
+	"nitro",
+	"wall",
+	"altitude",
+	"vertical_speed",
+	"pitch",
+	"airborne",
+	"landing",
+	"pad",
+	"counter_time",
+	"throttle_last",
+	"shift_used",
+	"nitro_last"
+]
+var code: String
+var route: int
+var ranked: bool
+var mode := 0
+var laps := 1
+var hidden := false
+var owner := ""
+var users := []
+var ready := []
+var inputs := []
+var race: Session
+var serial := 0
+var countdown := 3.0
+var loading := 0.0
+var frame := 0
+
+
+func _init(room: String, index: int, competitive: bool):
+	code = room
+	route = index
+	ranked = competitive
+
+
+func rules() -> Dictionary:
+	return {"mode": mode, "laps": laps, "hidden": hidden, "owner": owner}
+
+
+func begin(track, number: int):
+	serial = number
+	race = Session.new(track, mode, laps, 0, users.size(), 0, Motor.DEFAULTS)
+	ready.clear()
+	loading = 15
+	for i in users.size():
+		inputs.append({"seq": -1, "turn": 0.0, "flags": 0, "age": 0.0})
+
+
+func control(id: String, seq: int, turn: float, flags: int):
+	var c = inputs[users.find(id)]
+	if seq <= c.seq or not is_finite(turn):
+		return
+	c.seq = seq
+	c.turn = clampf(turn, -1, 1)
+	c.flags = flags
+	c.age = 0.0
+
+
+func tick(dt: float):
+	if loading > 0:
+		loading = maxf(0, loading - dt) if ready.size() < users.size() else 0.0
+		return
+	frame += 1
+	if countdown > 0:
+		countdown = maxf(0, countdown - dt)
+		return
+	for c in inputs:
+		c.age += dt
+		if c.age > 0.35:
+			c.flags = 0
+			c.turn = 0.0
+	race.tick(dt, 0, false, false, false, false, false, inputs)
+
+
+func snapshot() -> PackedFloat32Array:
+	var values := PackedFloat32Array([frame, countdown, race.elapsed, race.deadline])
+	for d in race.drivers:
+		var m = d.car
+		values.append_array([m.pos.x, m.pos.y, d.finish, d.gates, d.safe, inputs[d.id].seq])
+		for field in FIELDS:
+			values.append(float(m.get(field)))
+	if race.items:
+		for d in race.drivers:
+			values.append_array([d.shield, d.alert, d.unstable, d.slow, d.inventory.size()])
+			for item in d.inventory:
+				values.append(item)
+		for box in race.boxes:
+			values.append(box.timer)
+		for id in race.traps:
+			var t = race.traps[id]
+			values.append_array([id, t.pos.x, t.pos.y, t.height])
+	return values
+
+
+static func apply(r, values: PackedFloat32Array):
+	r.elapsed = values[2]
+	r.deadline = values[3]
+	var offset := 4
+	for d in r.drivers:
+		var m = d.car
+		m.pos = Vector2(values[offset], values[offset + 1])
+		d.finish = values[offset + 2]
+		d.gates = int(values[offset + 3])
+		d.safe = values[offset + 4]
+		offset += 6
+		for field in FIELDS:
+			m.set(field, type_convert(values[offset], typeof(m.get(field))))
+			offset += 1
+	r.order.sort_custom(r.in_front)
+	if r.items:
+		for d in r.drivers:
+			d.shield = values[offset]
+			d.alert = values[offset + 1]
+			d.unstable = values[offset + 2]
+			d.slow = values[offset + 3]
+			d.inventory.clear()
+			var count := int(values[offset + 4])
+			offset += 5
+			for i in count:
+				d.inventory.append(int(values[offset]))
+				offset += 1
+		for box in r.boxes:
+			box.timer = values[offset]
+			offset += 1
+		r.traps.clear()
+		while offset < values.size():
+			r.traps[int(values[offset])] = {
+				"pos": Vector2(values[offset + 1], values[offset + 2]), "height": values[offset + 3]
+			}
+			offset += 4

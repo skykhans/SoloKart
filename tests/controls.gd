@@ -1,0 +1,97 @@
+extends SceneTree
+const Main = preload("res://src/app/main.tscn")
+var game
+
+
+func _initialize():
+	call_deferred("run")
+
+
+func choose(name: String):
+	game.cursor = game.rows.find(name)
+	assert(game.cursor >= 0, name)
+	game.activate()
+
+
+func key(code: Key, pressed := true):
+	var k := InputEventKey.new()
+	k.keycode = code
+	k.pressed = pressed
+	Input.parse_input_event(k)
+	Input.flush_buffered_events()
+
+
+func joy(button: JoyButton, pressed: bool):
+	var event := InputEventJoypadButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func run():
+	var path := "res://.godot/controls_%d.cfg" % OS.get_process_id()
+	game = Main.instantiate()
+	game.profile.path = path
+	root.add_child(game)
+	game.set_physics_process(false)
+	choose("系统设置")
+	choose("画面设置")
+	await process_frame
+	choose("画质")
+	assert(root.msaa_3d == Viewport.MSAA_4X)
+	choose("帧率上限")
+	assert(Engine.max_fps == 60)
+	game.back()
+	choose("操作设置")
+	choose("手柄灵敏度")
+	choose("键盘改键")
+	await process_frame
+	choose("油门")
+	key(KEY_Q)
+	key(KEY_Q, false)
+	assert(game.controls.waiting == 0 and game.notice.contains("切换道具"))
+	key(KEY_I)
+	key(KEY_I, false)
+	assert(game.controls.waiting == -1 and game.cfg.bindings[0] == KEY_I)
+	choose("下一页")
+	choose("复位")
+	key(KEY_ESCAPE)
+	key(KEY_ESCAPE, false)
+	assert(game.page == "bindings" and game.controls.waiting == -1)
+	game.free()
+	game = Main.instantiate()
+	game.profile.path = path
+	root.add_child(game)
+	game.set_physics_process(false)
+	assert(game.cfg.sensitivity == 11 and game.cfg.bindings[0] == KEY_I)
+	assert(game.Academy.new(0).hint(game.controls).contains(" I，"))
+	choose("快速开赛")
+	game.countdown = 0
+	key(KEY_UP)
+	assert(not Input.is_action_pressed("gas"))
+	key(KEY_UP, false)
+	key(KEY_I)
+	for i in 150:
+		game._physics_process(1.0 / 120)
+	assert(game.race.drivers[0].car.speed > 13)
+	key(KEY_I, false)
+	var trigger := InputEventJoypadMotion.new()
+	trigger.axis = JOY_AXIS_TRIGGER_RIGHT
+	trigger.axis_value = 1
+	Input.parse_input_event(trigger)
+	Input.flush_buffered_events()
+	assert(Input.is_action_pressed("gas"))
+	key(KEY_RIGHT)
+	joy(JOY_BUTTON_A, true)
+	game._physics_process(1.0 / 120)
+	assert(game.race.drivers[0].car.drift == 1 and game.controls.pad)
+	joy(JOY_BUTTON_A, false)
+	joy(JOY_BUTTON_Y, true)
+	assert(game.race.drivers[0].car.speed == 0)
+	joy(JOY_BUTTON_START, true)
+	assert(game.page == "pause")
+	game.free()
+	DirAccess.remove_absolute(path)
+	print("CONTROLS PASS")
+	quit()

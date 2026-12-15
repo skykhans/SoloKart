@@ -1,39 +1,94 @@
 extends Node
 var audio := AudioStreamPlayer.new()
 var skid := AudioStreamPlayer.new()
+const Score = preload("res://src/audio/score.gd")
+var music := AudioStreamPlayer.new()
+var songs := []
+var road := AudioStreamPlayer.new()
+var effects := AudioStreamPlayer.new()
+var clips := {}
 var cue := AudioStreamPlayer.new()
 
 
 func _ready():
+	add_child(music)
+	add_child(road)
+	add_child(effects)
 	add_child(audio)
 	add_child(skid)
 	add_child(cue)
 	if DisplayServer.get_name() == "headless":
 		return
+	songs = [Score.track(false), Score.track(true)]
+	engine_loop(road, true)
+	road.pitch_scale = 0.28
 	engine_loop(audio, false)
 	engine_loop(skid, true)
 
 
 func update(speed: float, drifting: bool, active: bool):
+	road.volume_db = -80 if not active else -48 + minf(speed, 1.4) * 16
 	audio.pitch_scale = 0.72 + speed * 1.72
 	audio.volume_db = -80 if not active else -20 + speed * 3
 	skid.volume_db = -80 if not active or not drifting else -20
 
 
+func soundtrack(racing: bool, volume: int):
+	if songs.is_empty():
+		return
+	music.volume_db = linear_to_db(volume * 0.026)
+	if music.stream != songs[int(racing)]:
+		music.stream = songs[int(racing)]
+		music.play()
+
+
 func beep(freq: float, duration := 0.12):
+	play_tone(cue, freq, duration, 0, 0)
+
+
+func play_tone(player: AudioStreamPlayer, freq: float, duration: float, sweep: float, noise: float):
 	if DisplayServer.get_name() == "headless":
 		return
+	var key := Vector4(freq, duration, sweep, noise)
+	if not clips.has(key):
+		clips[key] = synthesize(key)
+	player.stream = clips[key]
+	player.play()
+
+
+func synthesize(key: Vector4) -> AudioStreamWAV:
 	var clip := AudioStreamWAV.new()
 	clip.format = AudioStreamWAV.FORMAT_16_BITS
-	clip.mix_rate = 22050
-	var frames := int(duration * 22050)
+	clip.mix_rate = Score.RATE
+	var frames := int(key.y * Score.RATE)
 	var bytes := PackedByteArray()
 	bytes.resize(frames * 2)
+	var low := 0.0
 	for i in frames:
-		bytes.encode_s16(i * 2, int(5500 * sin(TAU * freq * i / 22050) * sin(PI * i / frames)))
+		var u := float(i) / frames
+		low = lerpf(low, randf_range(-1, 1), 0.42)
+		var tone := sin(TAU * (key.x + key.z * u * 0.5) * i / Score.RATE)
+		bytes.encode_s16(i * 2, int(7400 * (tone + low * key.w) * sin(PI * u)))
 	clip.data = bytes
-	cue.stream = clip
-	cue.play()
+	return clip
+
+
+func driving_event(event: String):
+	match event:
+		"碰撞":
+			play_tone(effects, 160, 0.19, -115, 2.2)
+		"落地":
+			play_tone(effects, 100, 0.14, -50, 1.3)
+		"氮气":
+			play_tone(effects, 120, 0.55, 530, 1.7)
+		"小喷":
+			play_tone(effects, 180, 0.22, 360, 1.1)
+		"来袭":
+			play_tone(effects, 1150, 0.26, -640, 0)
+		"道具":
+			play_tone(effects, 430, 0.23, 480, 0)
+		"冲线":
+			play_tone(effects, 530, 0.42, 530, 0)
 
 
 func engine_loop(player: AudioStreamPlayer, noise: bool):

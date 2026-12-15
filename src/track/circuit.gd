@@ -65,6 +65,14 @@ const ROUTES := [
 		Vector2(0, 89)
 	]
 ]
+const PROFILES := [
+	preload("res://src/track/valley.tres"),
+	preload("res://src/track/bay.tres"),
+	preload("res://src/track/ridge.tres")
+]
+var terrain: Resource
+var lip := 0.0
+var heights := PackedFloat32Array()
 var index: int
 var points := PackedVector2Array()
 var sides := PackedVector2Array()
@@ -87,6 +95,10 @@ func _init(id := 0):
 	step = length_m / count
 	for i in count:
 		points.append(curve.sample_baked(i * step))
+	terrain = PROFILES[id]
+	lip = roundf(terrain.crest / step) * step
+	for i in count:
+		heights.append(terrain.altitude(i * step, lip))
 	for i in count:
 		sides.append((points[(i + 1) % count] - points[i - 1]).normalized().rotated(PI / 2))
 
@@ -117,3 +129,17 @@ func project(p: Vector2, previous: float) -> float:
 			nearest = d
 			result = (k + t) * step
 	return result
+
+
+func height(s: float) -> float:
+	var u := fposmod(s, length_m) / step
+	var i := floori(u) % heights.size()
+	return lerpf(heights[i], heights[(i + 1) % heights.size()], u - floorf(u))
+
+
+func grade(s: float) -> float:
+	return (height(s + 1) - height(s - 1)) * 0.5
+
+
+func crossed(previous: float, current: float, marker: float) -> bool:
+	return floori((current - marker) / length_m) > floori((previous - marker) / length_m)

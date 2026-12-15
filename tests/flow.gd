@@ -55,7 +55,7 @@ func finish():
 func run():
 	make_game()
 	await process_frame
-	check(game.page == "home" and game.hud.buttons.size() == 8, "home")
+	check(game.page == "home" and game.hud.buttons.size() == 10, "home")
 	for menu in ["操作指南", "车手档案", "驾驶调校", "系统设置", "车库与涂装"]:
 		choose(menu)
 		await process_frame
@@ -97,6 +97,17 @@ func run():
 	var ghost_path = game.profile.ghost_path()
 	game.start()
 	check(game.ghost.size() > 0 and game.world.karts.size() == 2, "ghost")
+	check(game.race.comparison.size() == 1, "splits saved")
+	var original = game.profile.key()
+	game.back()
+	choose("驾驶调校")
+	game.adjust("普通转向", 1)
+	check(not game.race.ranked and game.ghost.is_empty(), "practice on retune")
+	check(original != game.profile.key() and game.profile.best() == 0, "separate records")
+	game.back()
+	choose("继续比赛")
+	finish()
+	check(game.profile.best() == 0, "no mixed record")
 	game.cfg.mode = Session.CUP
 	game.start()
 	for i in 3:
