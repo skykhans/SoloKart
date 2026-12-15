@@ -233,7 +233,7 @@ func build_road():
 	var title := Sprite3D.new()
 	title.texture = preload("res://assets/branding/logo.png")
 	title.pixel_size = 10.7 / title.texture.get_width()
-	title.position = Vector3(0, 7, 0.55)
+	title.position = Vector3(0, 7.12, 1.98)
 	add_child(title)
 
 
