@@ -64,6 +64,10 @@ func _make_test_rig_scene() -> Node3D:
 
 
 func _initialize():
+	call_deferred("run")
+
+
+func run():
 	var rig := DriverRig.new()
 	root.add_child(rig)
 	rig.setup_from_scene(_make_test_rig_scene(), 2, 1, "a34030", true)
@@ -81,10 +85,26 @@ func _initialize():
 	rig.update_pose(0.0, 0.0, 0.0, false, 0.05)
 	assert(mesh_inst.get_blend_shape_value(0) > 0.0)
 	rig.free()
-	var kart := KartView.new("438d7b", 0, 0, "", false, 0)
-	root.add_child(kart)
-	kart.pose(0.5, 30.0, 0.1, 0.0, false, 1.0 / 60)
-	assert(kart.arms.size() == 2 and kart.forearms.size() == 2 and kart.gloves.size() == 2)
-	kart.free()
+	for driver in DriverRig.DRIVER_FILES.size():
+		var kart := KartView.new("438d7b", 0, driver % 2, "", false, driver)
+		root.add_child(kart)
+		assert(kart.rig and kart.rig.has_tree and kart.rig.crown_node)
+		assert(kart.rig.l_hand_idx >= 0 and kart.rig.r_hand_idx >= 0)
+		var motor := preload("res://src/kart/motor.gd").new()
+		motor.wall = 0.18
+		motor.steer = 0.5
+		motor.landing = 0.11
+		kart.drive(motor, 1.0 / 60, true, 1.0)
+		assert(is_equal_approx(kart.chassis.position.y, -0.12))
+		assert(kart.rig.anim_tree.get("parameters/hit_shot/active"))
+		kart.drive(motor, 1.0 / 60, true, 1.0)
+		assert(kart.rig.anim_tree.get("parameters/hit_shot/request") == AnimationNodeOneShot.ONE_SHOT_REQUEST_NONE)
+		var skel := kart.rig.skeleton
+		for turn in [-1.0, 0.0, 1.0]:
+			kart.pose(turn, 30.0, 0.2, 0.0, false, 1.1)
+			for pair in [[kart.rig.l_hand_idx, kart.grip_left], [kart.rig.r_hand_idx, kart.grip_right]]:
+				var hand := skel.to_global(skel.get_bone_global_pose(pair[0]).origin)
+				assert(hand.distance_to(pair[1].global_position) < 0.05, str(hand, pair[1].global_position))
+		kart.free()
 	print("DRIVER RIG PASS")
 	quit()

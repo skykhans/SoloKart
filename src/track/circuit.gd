@@ -2,7 +2,7 @@ extends RefCounted
 
 # Track coordinates are (world x, world z). Positive angles turn right.
 const WIDTH := 9.0
-const NAMES := ["风车谷", "落霞湾", "极光岭"]
+const NAMES := ["风车谷", "落霞湾", "极光岭", "桃源渡", "九霄宫", "寒月渊"]
 const ROUTES := [
 	[
 		Vector2(0, 0),
@@ -63,17 +63,87 @@ const ROUTES := [
 		Vector2(62, 208),
 		Vector2(-6, 190),
 		Vector2(0, 89)
+	],
+	[
+		Vector2(0, 0),
+		Vector2(0, -100),
+		Vector2(45, -155),
+		Vector2(134, -134),
+		Vector2(180, -70),
+		Vector2(244, -88),
+		Vector2(310, -140),
+		Vector2(352, -60),
+		Vector2(296, 10),
+		Vector2(202, 14),
+		Vector2(142, 66),
+		Vector2(155, 132),
+		Vector2(243, 119),
+		Vector2(320, 105),
+		Vector2(349, 177),
+		Vector2(270, 228),
+		Vector2(145, 225),
+		Vector2(50, 183),
+		Vector2(0, 98)
+	],
+	[
+		Vector2(0, 0),
+		Vector2(0, -116),
+		Vector2(72, -157),
+		Vector2(150, -113),
+		Vector2(245, -154),
+		Vector2(339, -114),
+		Vector2(342, -33),
+		Vector2(274, 16),
+		Vector2(188, -5),
+		Vector2(111, 5),
+		Vector2(92, 70),
+		Vector2(157, 107),
+		Vector2(248, 80),
+		Vector2(324, 130),
+		Vector2(291, 210),
+		Vector2(166, 226),
+		Vector2(70, 202),
+		Vector2(0, 112)
+	],
+	[
+		Vector2(0, 0),
+		Vector2(0, -104),
+		Vector2(61, -152),
+		Vector2(144, -170),
+		Vector2(217, -113),
+		Vector2(288, -118),
+		Vector2(351, -62),
+		Vector2(319, 8),
+		Vector2(228, 10),
+		Vector2(156, -42),
+		Vector2(102, 5),
+		Vector2(135, 66),
+		Vector2(218, 78),
+		Vector2(322, 116),
+		Vector2(338, 187),
+		Vector2(267, 225),
+		Vector2(184, 174),
+		Vector2(114, 186),
+		Vector2(55, 235),
+		Vector2(0, 166),
+		Vector2(0, 87)
 	]
 ]
 const PROFILES := [
 	preload("res://src/track/valley.tres"),
 	preload("res://src/track/bay.tres"),
-	preload("res://src/track/ridge.tres")
+	preload("res://src/track/ridge.tres"),
+	preload("res://src/track/peach.tres"),
+	preload("res://src/track/palace.tres"),
+	preload("res://src/track/moon.tres")
 ]
 const SHORTCUTS := [
 	{"start": 180.0, "end": 265.0, "side": 1, "extra": 7.5},
 	{"start": 220.0, "end": 310.0, "side": -1, "extra": 7.5},
-	{"start": 300.0, "end": 390.0, "side": 1, "extra": 7.5}
+	{"start": 300.0, "end": 390.0, "side": 1, "extra": 7.5},
+	{"start": 345.0, "end": 423.0, "side": -1, "extra": 8.0},
+	{"start": 520.0, "end": 620.0, "side": 1, "extra": 9.0},
+	{"start": 830.0, "end": 914.0, "side": -1, "extra": 8.5}
 ]
 var terrain: Resource
 var reversed := false

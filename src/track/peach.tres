@@ -1,0 +1,10 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/track/terrain.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+towers = Array[Vector3]([Vector3(96, -34, 2), Vector3(245, 33, 3), Vector3(448, -34, 4), Vector3(700, 33, 2), Vector3(980, -34, 3), Vector3(1230, 33, 4)])
+hills = Array[Vector3]([Vector3(112, 270, 9), Vector3(520, 280, 12), Vector3(1020, 235, 7)])
+crest = 0.0
+pads = PackedFloat32Array(78, 555, 970)

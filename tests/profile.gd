@@ -29,7 +29,7 @@ func _initialize():
 	p.data.coins -= Profile.PRICES[4]
 	p.data.owned.append(4)
 	p.data.paint = 4
-	for route in 3:
+	for route in Profile.Circuit.NAMES.size():
 		p.cfg.set_value("times", p.key(route), 120.5 + route)
 	p.save()
 	assert(p.error.is_empty() and not FileAccess.file_exists(path + ".tmp"))
@@ -37,7 +37,7 @@ func _initialize():
 	assert(p.cfg.get_value("meta", "version") == Profile.VERSION)
 	assert(p.data.coins == 80 and p.data.paint == 4 and 4 in p.data.owned)
 	assert(p.data.cup.scores[0] == 8 and p.data.licenses == [1, 2, 3])
-	for route in 3:
+	for route in Profile.Circuit.NAMES.size():
 		assert(p.best(route) == 120.5 + route and p.data.route == 0)
 	for field in ["laps", "model", "auto", "reverse"]:
 		var old = p.data[field]
@@ -50,7 +50,7 @@ func _initialize():
 	assert(p.ghost().is_empty())
 	DirAccess.remove_absolute(p.ghost_path())
 	for bad in [
-		{"route": 3},
+		{"route": Profile.Circuit.NAMES.size()},
 		{"bindings": []},
 		{"pad_bindings": [-1, -1, -1, -1, 0, 10, 10, 2, 3, 999]},
 		{"cup": {"route": 1}},

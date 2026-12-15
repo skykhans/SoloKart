@@ -425,6 +425,8 @@ func _draw():
 		box(32, 666, 800, 40)
 		var keys := ["A", "B"] if g.controls.pad else ["Space", "Esc"]
 		text(52, 693, "左右切换车手    上下快进 / 快退 5 秒    %s 暂停 / 继续    %s 返回结算" % keys, 17, DIM)
+	elif game.ceremony:
+		awards()
 	elif game.page == "result":
 		results()
 	else:
@@ -716,9 +718,9 @@ func menus():
 						CYAN if earned else DIM
 					)
 				text(912, 315, "%s计时最佳  ·  %d 圈" % ["反向" if c.reverse else "正向", c.laps], 20, GOLD)
-				for i in 3:
-					text(912, 363 + i * 49, g.Circuit.NAMES[i], 19)
-					text(1045, 363 + i * 49, stamp(g.profile.best(i)), 20, CYAN)
+				for i in g.Circuit.NAMES.size():
+					text(912, 345 + i * 29, g.Circuit.NAMES[i], 19)
+					text(1045, 345 + i * 29, stamp(g.profile.best(i)), 20, CYAN)
 				text(912, 519, "今日任务", 18, GOLD)
 				for i in g.Profile.QUESTS.size():
 					var q: Dictionary = g.Profile.QUESTS[i]
@@ -914,6 +916,22 @@ func driving():
 	elif g.countdown > 0 or r.elapsed < 0.65:
 		box(565, 140, 150, 115)
 		text(640, 223, str(ceili(g.countdown)) if g.countdown > 0 else "GO", 65, GOLD, true)
+
+
+func awards():
+	var scene = game.ceremony
+	box(414, 32, 452, 73)
+	icon(3, Vector2(462, 68), 49)
+	text(669, 79, scene.title, 27, GOLD, true)
+	for i in scene.places.size():
+		var place = scene.places[i]
+		var x: float = [640, 330, 950][i]
+		box(x - 123, 540, 246, 50)
+		text(x - 90, 574, str(place.rank), 26, GOLD, true)
+		draw_string(font, Vector2(x - 57, 573), place.label, HORIZONTAL_ALIGNMENT_LEFT, 167, 21, CYAN)
+	box(534, 638, 212, 48)
+	icon(13, Vector2(570, 662), 27)
+	text(603, 670, "A  查看成绩" if game.controls.pad else "Enter  查看成绩", 18, GOLD)
 
 
 func results():

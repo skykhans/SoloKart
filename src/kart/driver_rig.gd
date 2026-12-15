@@ -2,10 +2,11 @@ extends Node3D
 
 const DRIVER_FILES := ["lingyun", "canglan", "chiyu", "shuanghua"]
 const CROWN_FILES := ["jade_pin", "gold_crown"]
-const HAIR_COLORS := ["201c1b", "1b2433", "3b1d1a", "c9d4de"]
+const HAIR_COLORS := ["262124", "1d283b", "45211d", "ccd7e2"]
 const TRIM_COLORS := ["f5f2eb", "d8e8f2", "f5dfd5", "e6f2f5"]
 const GOLD_COLOR := Color("d1a45c")
 const SKIN_COLOR := Color("f4c7a1")
+const LEATHER_COLOR := Color("3d271c")
 
 var skeleton: Skeleton3D
 var anim_player: AnimationPlayer
@@ -36,10 +37,6 @@ static func driver_path(driver: int) -> String:
 
 static func crown_path(helmet: int) -> String:
 	return "res://assets/characters/crowns/%s.glb" % CROWN_FILES[clampi(helmet, 0, CROWN_FILES.size() - 1)]
-
-
-static func available(driver: int) -> bool:
-	return ResourceLoader.exists(driver_path(driver))
 
 
 func setup_from_scene(scene_root: Node3D, driver: int, helmet: int, paint: String, ghost: bool):
@@ -88,8 +85,9 @@ func apply_materials(driver: int, paint: String, ghost: bool):
 		"Mat_Robe_Primary": [Color(paint), 0.50, 0.0, true],
 		"Mat_Robe_Trim": [Color(TRIM_COLORS[d_idx]), 0.52, 0.0, true],
 		"Mat_Skin": [SKIN_COLOR, 0.62, 0.0, false],
-		"Mat_Hair": [Color(HAIR_COLORS[d_idx]), 0.39, 0.0, true],
-		"Mat_Metal_Gold": [GOLD_COLOR, 0.24, 0.56, true]
+		"Mat_Hair": [Color(HAIR_COLORS[d_idx]), 0.36, 0.0, true],
+		"Mat_Metal_Gold": [GOLD_COLOR, 0.24, 0.56, true],
+		"Mat_Leather": [LEATHER_COLOR, 0.58, 0.0, false]
 	}
 	for node in root_node.find_children("*", "MeshInstance3D", true, false):
 		var mesh_inst := node as MeshInstance3D
@@ -122,12 +120,19 @@ func _make_mat(albedo: Color, rough: float, metal: float, tex: Texture2D = null)
 func attach_crown(helmet: int, ghost: bool):
 	if not skeleton or head_idx < 0:
 		return
-	var socket := root_node.find_child("CrownSocket", true, false) as BoneAttachment3D
+	var stale := root_node.find_child("CrownSocket", true, false)
+	var socket: BoneAttachment3D = stale as BoneAttachment3D
 	if not socket:
+		if stale:
+			stale.free()
 		socket = BoneAttachment3D.new()
 		socket.name = "CrownSocket"
 		socket.bone_name = "Head"
+		socket.bone_idx = head_idx
 		skeleton.add_child(socket)
+	else:
+		socket.bone_name = "Head"
+		socket.bone_idx = head_idx
 	var path := crown_path(helmet)
 	if not ResourceLoader.exists(path):
 		return
@@ -184,6 +189,7 @@ func setup_animation_tree():
 	anim_tree.tree_root = tree
 	root_node.add_child(anim_tree)
 	anim_tree.anim_player = anim_tree.get_path_to(anim_player)
+	anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	anim_tree.active = true
 	has_tree = true
 
@@ -196,21 +202,21 @@ func solve_grips(grip_left: Vector3, grip_right: Vector3):
 
 
 func _aim_arm(upper: int, lower: int, hand: int, target_world: Vector3, side: float):
-	if upper < 0 or lower < 0 or not skeleton.is_inside_tree():
-		return
-	var skel_inv := skeleton.global_transform.affine_inverse()
-	var target := skel_inv * target_world
-	var origin := skeleton.get_bone_global_pose(upper).origin
-	var dir := target - origin
-	var dist := maxf(0.05, dir.length())
-	var elbow_hint := Vector3(side * 0.12, -0.14, 0.12)
-	var mid := (origin + target) * 0.5 + elbow_hint
-	var upper_rot := Quaternion(Vector3.FORWARD, (mid - origin).normalized())
-	skeleton.set_bone_pose_rotation(upper, upper_rot)
-	var lower_rot := Quaternion(Vector3.FORWARD, (target - mid).normalized())
-	skeleton.set_bone_pose_rotation(lower, upper_rot.inverse() * lower_rot)
-	if hand >= 0 and dist > 0.05:
-		skeleton.set_bone_pose_rotation(hand, Quaternion.IDENTITY)
+	var target := skeleton.to_local(target_world)
+	var shoulder := skeleton.get_bone_global_pose(upper).origin
+	var arm := skeleton.get_bone_rest(lower).origin
+	var wrist := skeleton.get_bone_rest(hand).origin
+	var direction := (target - shoulder).normalized()
+	var distance := clampf(shoulder.distance_to(target), absf(arm.length() - wrist.length()) + 0.001, arm.length() + wrist.length() - 0.001)
+	var reach := (arm.length_squared() - wrist.length_squared() + distance * distance) / (2 * distance)
+	var bend := Vector3(side * 0.55, -1, 0).slide(direction).normalized()
+	var elbow := direction * reach + bend * sqrt(maxf(0, arm.length_squared() - reach * reach))
+	var parent := skeleton.get_bone_global_pose(skeleton.get_bone_parent(upper)).basis.get_rotation_quaternion()
+	var upper_rotation := Quaternion(arm.normalized(), elbow.normalized())
+	var lower_rotation := Quaternion(wrist.normalized(), (direction * distance - elbow).normalized())
+	skeleton.set_bone_pose_rotation(upper, parent.inverse() * upper_rotation)
+	skeleton.set_bone_pose_rotation(lower, upper_rotation.inverse() * lower_rotation)
+	skeleton.set_bone_pose_rotation(hand, lower_rotation.inverse())
 
 
 func trigger_hit():
@@ -225,6 +231,7 @@ func update_pose(steer: float, speed: float, slip: float, nitro: bool, dt: float
 			var target_boost := 0.75 if nitro else 0.0
 			var cur := float(anim_tree.get("parameters/boost_blend/blend_amount"))
 			anim_tree.set("parameters/boost_blend/blend_amount", move_toward(cur, target_boost, dt * 6.0))
+		anim_tree.advance(dt)
 	elif skeleton:
 		if spine_idx >= 0:
 			var lean := Quaternion.from_euler(Vector3(-0.12 if nitro else 0.0, -steer * 0.14, steer * 0.16))
@@ -232,7 +239,7 @@ func update_pose(steer: float, speed: float, slip: float, nitro: bool, dt: float
 		if head_idx >= 0:
 			var look := Quaternion.from_euler(Vector3(0.0, -0.34 * steer + 0.48 * slip, 0.10 * steer))
 			skeleton.set_bone_pose_rotation(head_idx, base_poses[head_idx] * look)
-	if skeleton and not has_tree and grip_l != Vector3.ZERO and grip_r != Vector3.ZERO:
+	if skeleton and skeleton.is_inside_tree() and grip_l != Vector3.ZERO and grip_r != Vector3.ZERO:
 		solve_grips(grip_l, grip_r)
 	if skeleton and (hair_bones.size() or ribbon_bones.size()):
 		var wind := clampf(speed / 50.0, 0.0, 1.0)

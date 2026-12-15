@@ -3,7 +3,7 @@ extends RefCounted
 const GOLD := "e1b467"
 const JADE := "68bba6"
 const WOOD := "753923"
-const TILE := ["23564f", "463e3a", "243958"]
+const TILE := ["23564f", "463e3a", "243958", "734256", "86723e", "295874"]
 var rotors: Array[Node3D] = []
 var roofs := SurfaceTool.new()
 
@@ -72,6 +72,12 @@ func build(world, track):
 			windmill(world, base, axis, yaw)
 		elif track.index == 2:
 			observatory(world, peak + Vector3.UP * 4, yaw)
+		elif track.index == 3:
+			peach_grove(world, base, axis)
+		elif track.index == 4:
+			cloud_gate(world, peak, axis, yaw)
+		elif track.index == 5:
+			moon_wheel(world, peak + Vector3.UP * 6, yaw)
 	var roof := MeshInstance3D.new()
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
@@ -140,3 +146,45 @@ func observatory(world, center: Vector3, yaw: Vector3):
 		ring.rotation = yaw + Vector3(0.68, 0, angle)
 		ring.material_override = world.material(GOLD)
 		world.add_child(ring)
+
+
+func peach_grove(world, base: Vector3, axis: Basis):
+	for i in 5:
+		var tree := base + axis * Vector3(6.1, 0.7, 0).rotated(Vector3.UP, TAU * i / 5)
+		var high := 4.8 + i % 3
+		world.part(tree + Vector3.UP * high / 2, Vector3(0.68, high, 0.68), "522e35", "wheel")
+		for j in 5:
+			var angle := TAU * j / 5 + i
+			var twig := Vector3(1.95, 1.9 + 0.65 * sin(angle * 3), 0).rotated(Vector3.UP, angle)
+			var fork := tree + Vector3.UP * (high - 1.6)
+			var tilt := Quaternion(Vector3.UP, twig.normalized()).get_euler()
+			world.part(fork + twig * 0.5, Vector3(0.25, twig.length(), 0.25), "64373c", "wheel", tilt)
+			var blossom := fork + twig
+			world.part(blossom, Vector3(3.8, 2.5, 3.2), "c35b78", "ball")
+			world.part(blossom + Vector3.UP * 0.8, Vector3(3.5, 2.0, 3.3), "ffb1be" if j % 2 else "ffe1dd", "ball")
+
+
+func cloud_gate(world, peak: Vector3, axis: Basis, yaw: Vector3):
+	for side in [-1, 1]:
+		var foot: Vector3 = peak + axis.x * side * 6.5 - Vector3.UP * 13
+		world.part(foot + Vector3.UP * 8, Vector3(1.3, 19, 1.3), "c7ebd7", "wheel")
+		for h in [2, 11, 15, 17]:
+			world.part(foot + Vector3.UP * h, Vector3(1.8, 0.65, 1.8), GOLD, "wheel")
+		world.part(foot + Vector3.UP * 19, Vector3(2.2, 3.9, 2.2), JADE, "cone")
+		world.part(peak + axis.x * side * 5.1, Vector3(1.9, 8, 0.17), "993329", "box", yaw)
+	for h in [2, 4]:
+		world.part(peak + Vector3.UP * h, Vector3(17, 0.65, 1.3), GOLD, "box", yaw)
+	world.part(peak + Vector3.UP * 3, Vector3(4.8, 2.4, 1.55), "326358", "box", yaw)
+
+
+func moon_wheel(world, center: Vector3, yaw: Vector3):
+	var axis := Basis.from_euler(yaw)
+	for i in 36:
+		var angle := TAU * i / 36
+		var radial := axis * Vector3(cos(angle), sin(angle), 0)
+		var rot := (axis * Basis(Vector3.BACK, angle)).get_euler()
+		world.part(center + radial * 6, Vector3(0.52, 1.12, 0.55), GOLD, "box", rot)
+		world.part(center + radial * 5.45, Vector3(0.68, 1.03, 0.48), "a5f2ec", "box", rot)
+		if i % 3 == 0:
+			world.part(center + radial * 7, Vector3(2.4, 0.58, 0.58), "d5efff", "shell", rot)
+	world.part(center, Vector3.ONE * 5.9, "c2fff6", "ball")

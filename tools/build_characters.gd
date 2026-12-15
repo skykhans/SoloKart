@@ -1,10 +1,10 @@
 extends SceneTree
 
 const DRIVER_NAMES := ["lingyun", "canglan", "chiyu", "shuanghua"]
-const HAIR_HEX := ["201c1b", "1b2433", "3b1d1a", "c9d4de"]
+const HAIR_HEX := ["262124", "1d283b", "45211d", "ccd7e2"]
 const TRIM_HEX := ["f5f2eb", "d8e8f2", "f5dfd5", "e6f2f5"]
 const ROBE_HEX := ["438d7b", "30558b", "a34030", "c8d8e8"]
-const IRIS_HEX := ["2d8570", "2e62a8", "c95b26", "4ea4c4"]
+const IRIS_HEX := ["2ca388", "2f6ee0", "d95b26", "48bfe6"]
 const BONE_LIST := [
 	["Root", -1, Vector3(0, 0, 0)],
 	["Hips", 0, Vector3(0, 0.64, 0.14)],
@@ -26,16 +26,16 @@ const BONE_LIST := [
 	["RightUpperLeg", 1, Vector3(0.14, 0.0, -0.04)],
 	["RightLowerLeg", 17, Vector3(0.05, 0.02, -0.36)],
 	["RightFoot", 18, Vector3(0.01, -0.22, -0.26)],
-	["Hair_Back_01", 5, Vector3(0.0, 0.22, 0.14)],
-	["Hair_Back_02", 20, Vector3(0.0, -0.15, 0.14)],
-	["Hair_Back_03", 21, Vector3(0.0, -0.15, 0.14)],
-	["Hair_Back_04", 22, Vector3(0.0, -0.15, 0.14)],
-	["Ribbon_L_01", 5, Vector3(-0.10, 0.24, 0.17)],
-	["Ribbon_L_02", 24, Vector3(-0.04, -0.16, 0.16)],
-	["Ribbon_L_03", 25, Vector3(-0.04, -0.16, 0.16)],
-	["Ribbon_R_01", 5, Vector3(0.10, 0.24, 0.17)],
-	["Ribbon_R_02", 27, Vector3(0.04, -0.16, 0.16)],
-	["Ribbon_R_03", 28, Vector3(0.04, -0.16, 0.16)]
+	["Hair_Back_01", 5, Vector3(0.0, 0.21, 0.11)],
+	["Hair_Back_02", 20, Vector3(0.0, -0.14, 0.13)],
+	["Hair_Back_03", 21, Vector3(0.0, -0.15, 0.10)],
+	["Hair_Back_04", 22, Vector3(0.0, -0.15, 0.08)],
+	["Ribbon_L_01", 5, Vector3(-0.055, 0.22, 0.09)],
+	["Ribbon_L_02", 24, Vector3(-0.045, -0.16, 0.10)],
+	["Ribbon_L_03", 25, Vector3(-0.045, -0.16, 0.08)],
+	["Ribbon_R_01", 5, Vector3(0.055, 0.22, 0.09)],
+	["Ribbon_R_02", 27, Vector3(0.045, -0.16, 0.10)],
+	["Ribbon_R_03", 28, Vector3(0.045, -0.16, 0.08)]
 ]
 
 
@@ -77,93 +77,111 @@ func _blend(img: Image, x: int, y: int, c: Color, a: float):
 	img.set_pixel(x, y, dst.lerp(c, clampf(a, 0.0, 1.0)))
 
 
+# Planar front projection maps u = 0.5 + x / 0.28, v = 0.5 - (y - center.y) / 0.32.
+# Bottom-left swatch (u < 0.06, v < 0.06) holds neutral shaded neck/ear skin tone.
 func paint_face_texture(driver: int) -> ImageTexture:
 	var w := 512
 	var h := 512
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var base := Color("f5cbb0")
-	var shade := Color("dfa489")
-	var cheek_tint := Color("efb19c")
+	var base := Color("f7ceb3")
+	var neck_col := Color("ebb99c")
+	var shade := Color("d6957a")
+	var blush := Color("eb9f8b")
 	var iris_col := Color(IRIS_HEX[driver])
-	var brow_col := Color(HAIR_HEX[driver]).darkened(0.25 if driver == 3 else 0.0)
-	var lash_col := Color("191112")
-	var lip_col := Color("be6758")
+	var brow_col := Color(HAIR_HEX[driver]).darkened(0.32 if driver == 3 else 0.12)
+	var lash_col := Color("160f12")
+	var lip_col := Color("a84f44")
 	img.fill(base)
 	for py in h:
 		var v := float(py) / h
 		for px in w:
 			var u := float(px) / w
+			if u < 0.055 and v < 0.055:
+				img.set_pixel(px, py, neck_col)
+				continue
 			var dx := absf(u - 0.5)
-			# Chin / jawline subtle shading & warm cheek tint
-			if v > 0.72:
-				var chin_w := clampf((v - 0.72) / 0.20, 0.0, 1.0)
-				_blend(img, px, py, shade, chin_w * 0.42)
-			var cheek_d := Vector2((dx - 0.16) / 0.11, (v - 0.56) / 0.065).length()
+			# Soft jaw/chin cel gradient and warm cheek tone
+			if v > 0.74:
+				var chin_w := clampf((v - 0.74) / 0.18, 0.0, 1.0)
+				_blend(img, px, py, shade, chin_w * 0.45)
+			var cheek_d := Vector2((dx - 0.19) / 0.11, (v - 0.555) / 0.065).length()
 			if cheek_d < 1.0:
-				_blend(img, px, py, cheek_tint, pow(1.0 - cheek_d, 2.0) * 0.28)
-			# Nose bridge highlight & underside shadow
-			if dx < 0.025 and v > 0.44 and v < 0.62:
-				_blend(img, px, py, Color("ffe5d2"), (1.0 - dx / 0.025) * 0.25)
-			var nose_d := Vector2(dx / 0.032, (v - 0.625) / 0.015).length()
+				_blend(img, px, py, blush, pow(1.0 - cheek_d, 1.8) * 0.32)
+			# Nose bridge highlight & sharp triangular under-nose shadow
+			if dx < 0.022 and v > 0.44 and v < 0.59:
+				_blend(img, px, py, Color("ffe9d9"), (1.0 - dx / 0.022) * 0.32)
+			var nose_d := Vector2(dx / 0.026, (v - 0.605) / 0.015).length()
 			if nose_d < 1.0:
-				_blend(img, px, py, shade, (1.0 - nose_d) * 0.48)
-			# Mouth (confident Xianxia slight smile)
-			if dx < 0.070:
-				var mouth_y := 0.725 - dx * dx * 1.4
+				_blend(img, px, py, shade, (1.0 - nose_d) * 0.75)
+			# Expressive mouth line with subtle under-lip shadow
+			if dx < 0.080:
+				var smile_lift := dx * dx * (2.0 if driver != 1 else 0.7)
+				var mouth_y := 0.708 - smile_lift
 				var md := absf(v - mouth_y)
-				if md < 0.008:
-					_blend(img, px, py, lip_col, (1.0 - md / 0.008) * (1.0 - dx / 0.075))
-				elif v > mouth_y + 0.008 and v < mouth_y + 0.024 and dx < 0.042:
-					_blend(img, px, py, Color("ffd7c4"), 0.22 * (1.0 - dx / 0.042))
-			# Eyes & Brows (mirrored at u = 0.5 +- 0.135)
-			if dx > 0.055 and dx < 0.235 and v > 0.30 and v < 0.56:
-				var ex := (dx - 0.135) / 0.078
-				var ey := (v - 0.465 + (dx - 0.135) * 0.14) / 0.042
-				var eye_r := Vector2(ex, ey).length()
-				# Upper socket shadow
-				if ex > -1.05 and ex < 1.05 and ey > -1.35 and ey < 0.75:
-					if ey > -0.75 and ey < 0.72 and ex * ex + ey * ey * 1.15 < 0.96:
-						var sclera := Color("faf9f5") if ey > -0.35 else Color("d8dde5")
-						_blend(img, px, py, sclera, 0.98)
-						# Iris centered slightly inward
-						var ix := (dx - 0.128) / 0.034
-						var iy := (v - 0.468) / 0.035
+				if md < 0.0115:
+					_blend(img, px, py, lip_col, clampf((1.0 - md / 0.0115) * 1.2, 0.0, 1.0) * (1.0 - dx / 0.084))
+				elif v > mouth_y + 0.011 and v < mouth_y + 0.029 and dx < 0.046:
+					_blend(img, px, py, shade, 0.34 * (1.0 - dx / 0.046))
+			# Large expressive Xianxia eyes & sword brows (centered at dx = 0.165)
+			if dx > 0.065 and dx < 0.275 and v > 0.28 and v < 0.54:
+				var tilt_slope := 0.16 if driver == 2 else (0.06 if driver == 3 else 0.11)
+				var ex := (dx - 0.165) / 0.088
+				var ey := (v - 0.455 + (dx - 0.165) * tilt_slope) / 0.048
+				if ex > -1.08 and ex < 1.12 and ey > -1.45 and ey < 0.85:
+					# Soft upper eyelid shadow
+					if ey > -0.95 and ey < -0.58 and ex > -0.85 and ex < 0.90:
+						_blend(img, px, py, shade, 0.32 * (1.0 - absf(ex) * 0.7))
+					# Sclera + Iris + Pupil + Dual Catchlights
+					if ey > -0.78 and ey < 0.76 and ex * ex + ey * ey * 1.12 < 0.98:
+						var sclera := Color("fcfbf7") if ey > -0.25 else Color("cfd5df")
+						_blend(img, px, py, sclera, 0.99)
+						var ix := (dx - 0.158) / 0.042
+						var iy := (v - 0.458) / 0.043
 						var ir := Vector2(ix, iy).length()
 						if ir < 1.0:
-							var ring := iris_col.darkened(0.45) if ir > 0.78 else iris_col.lerp(iris_col.lightened(0.35), clampf((iy + 0.3) * 0.8, 0.0, 1.0))
-							_blend(img, px, py, ring, clampf((1.0 - ir) * 4.0, 0.0, 1.0))
-							if ir < 0.42:
-								_blend(img, px, py, Color("130e14"), clampf((0.42 - ir) * 5.0, 0.0, 1.0))
-							# Catchlights
+							var outer_rim := iris_col.darkened(0.55)
+							var glow_bot := iris_col.lightened(0.45)
+							var vert_t := clampf((iy + 0.45) * 0.78, 0.0, 1.0)
+							var iris_grad := iris_col.darkened(0.28).lerp(glow_bot, vert_t)
+							var col := iris_grad.lerp(outer_rim, clampf((ir - 0.66) / 0.34, 0.0, 1.0))
+							_blend(img, px, py, col, clampf((1.0 - ir) * 4.5, 0.0, 1.0))
+							if ir < 0.44:
+								_blend(img, px, py, Color("110c14"), clampf((0.44 - ir) * 5.0, 0.0, 1.0))
 							var hl1 := Vector2(ix + 0.34, iy + 0.36).length()
-							if hl1 < 0.24:
-								_blend(img, px, py, Color.WHITE, 0.95)
-							var hl2 := Vector2(ix - 0.32, iy - 0.35).length()
-							if hl2 < 0.13:
-								_blend(img, px, py, Color("d9f8ff"), 0.85)
-					# Sharp upper lash arc
-					var lash_y := -0.72 + ex * ex * 0.48 - maxf(0.0, ex) * 0.16
+							if hl1 < 0.28:
+								_blend(img, px, py, Color.WHITE, 0.98)
+							var hl2 := Vector2(ix - 0.34, iy - 0.38).length()
+							if hl2 < 0.16:
+								_blend(img, px, py, Color("dcfaff"), 0.90)
+					# Bold curved upper lash with outer eyeliner wing
+					var lash_y := -0.76 + ex * ex * 0.46 - maxf(0.0, ex) * 0.18
 					var ld := absf(ey - lash_y)
-					if ld < 0.22 and ex > -1.05 and ex < 1.12:
-						_blend(img, px, py, lash_col, clampf(1.0 - ld / 0.22, 0.0, 1.0))
-					# Subtle lower lid line
-					var low_d := absf(ey - (0.76 - ex * ex * 0.25))
-					if low_d < 0.12 and ex > -0.65 and ex < 0.75:
-						_blend(img, px, py, shade.darkened(0.25), (1.0 - low_d / 0.12) * 0.55)
-				# Sword eyebrow above eye
-				var bx := (dx - 0.138) / 0.092
+					var lash_thick := 0.27 if ex > -0.85 else 0.18
+					if ld < lash_thick and ex > -1.02 and ex < 1.15:
+						_blend(img, px, py, lash_col, clampf((1.0 - ld / lash_thick) * 1.4, 0.0, 1.0))
+					# Subtle double-eyelid fold above upper lash
+					var crease_d := absf(ey - (lash_y - 0.44))
+					if crease_d < 0.09 and ex > -0.75 and ex < 0.78:
+						_blend(img, px, py, shade.darkened(0.18), (1.0 - crease_d / 0.09) * 0.60)
+					# Delicate outer lower lash accent
+					var low_d := absf(ey - (0.78 - ex * ex * 0.22))
+					if low_d < 0.13 and ex > -0.45 and ex < 0.85:
+						_blend(img, px, py, lash_col.lerp(shade, 0.45), (1.0 - low_d / 0.13) * 0.65)
+				# Confident sword eyebrow
+				var bx := (dx - 0.168) / 0.102
 				if bx > -1.0 and bx < 1.0:
-					var brow_y := 0.368 - bx * 0.022 + bx * bx * 0.008
-					var thick := 0.011 * (1.0 - maxf(0.0, bx) * 0.55)
+					var brow_slope := 0.032 if driver == 2 else (0.015 if driver == 3 else 0.025)
+					var brow_y := 0.348 - bx * brow_slope + bx * bx * 0.008
+					var thick := 0.0135 * (1.0 - maxf(0.0, bx) * 0.58)
 					var bd := absf(v - brow_y)
 					if bd < thick:
-						_blend(img, px, py, brow_col, clampf((1.0 - bd / thick) * 1.4, 0.0, 1.0))
-			# Shuanghua forehead crescent mark
-			if driver == 3 and dx < 0.028 and v > 0.27 and v < 0.34:
-				var c_d := Vector2(dx / 0.020, (v - 0.305) / 0.025).length()
-				var inner := Vector2(dx / 0.015, (v - 0.296) / 0.020).length()
-				if c_d < 1.0 and inner > 0.85:
-					_blend(img, px, py, Color("7ee8ff"), 0.90)
+						_blend(img, px, py, brow_col, clampf((1.0 - bd / thick) * 1.5, 0.0, 1.0))
+			# Shuanghua luminous frost-cyan forehead crescent mark
+			if driver == 3 and dx < 0.032 and v > 0.24 and v < 0.31:
+				var c_d := Vector2(dx / 0.024, (v - 0.275) / 0.028).length()
+				var inner := Vector2(dx / 0.018, (v - 0.264) / 0.022).length()
+				if c_d < 1.0 and inner > 0.82:
+					_blend(img, px, py, Color("86edff"), 0.94)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
@@ -175,9 +193,9 @@ func paint_silk_texture() -> ImageTexture:
 		for x in s:
 			var u := float(x) / s * TAU * 4.0
 			var v := float(y) / s * TAU * 4.0
-			var weave := 0.96 + 0.03 * sin((x + y) * 1.3)
+			var weave := 0.95 + 0.035 * sin((x + y) * 1.3)
 			var brocade := sin(u + sin(v)) * cos(v - sin(u))
-			var val := clampf(weave + (0.07 if brocade > 0.45 else -0.04), 0.76, 1.0)
+			var val := clampf(weave + (0.08 if brocade > 0.45 else -0.05), 0.74, 1.0)
 			img.set_pixel(x, y, Color(val, val, val, 1.0))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
@@ -188,11 +206,11 @@ func paint_hair_texture() -> ImageTexture:
 	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
 	for y in s:
 		var v := float(y) / s
-		var shine := exp(-pow((v - 0.36) / 0.11, 2.0)) * 0.22
+		var shine := exp(-pow((v - 0.34) / 0.12, 2.0)) * 0.35
 		for x in s:
 			var u := float(x) / s
-			var strand := 0.84 + 0.11 * sin(u * TAU * 36.0 + sin(v * TAU * 2.0) * 1.4)
-			var val := clampf(strand + shine, 0.70, 1.0)
+			var strand := 0.78 + 0.14 * sin(u * TAU * 38.0 + sin(v * TAU * 2.0) * 1.5)
+			var val := clampf(strand + shine, 0.62, 1.0)
 			img.set_pixel(x, y, Color(val, val, val, 1.0))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
@@ -203,7 +221,7 @@ func paint_gold_texture() -> ImageTexture:
 	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
 	for y in s:
 		for x in s:
-			var v := 0.90 + 0.08 * sin(float(x) * 0.35 + float(y) * 0.12)
+			var v := 0.90 + 0.09 * sin(float(x) * 0.35 + float(y) * 0.12)
 			img.set_pixel(x, y, Color(v, v * 0.96, v * 0.84, 1.0))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
@@ -232,6 +250,7 @@ func build_skeleton(root_node: Node3D) -> Dictionary:
 			skel.set_bone_parent(idx, entry[1])
 		skel.set_bone_rest(idx, Transform3D(Basis.IDENTITY, entry[2]))
 		map[entry[0]] = idx
+	skel.reset_bone_poses()
 	var socket := BoneAttachment3D.new()
 	socket.name = "CrownSocket"
 	socket.bone_name = "Head"
@@ -255,11 +274,67 @@ func _skin_vertex(st: SurfaceTool, bones: PackedInt32Array, weights: PackedFloat
 	st.set_weights(weights)
 
 
+func _emit_outward_tri(
+	st: SurfaceTool,
+	v0: Vector3, v1: Vector3, v2: Vector3,
+	uv0: Vector2, uv1: Vector2, uv2: Vector2,
+	center: Vector3,
+	bones: PackedInt32Array,
+	weights: PackedFloat32Array
+):
+	var outward := (v0 + v1 + v2) / 3.0 - center
+	if (v2 - v0).cross(v1 - v0).dot(outward) < 0.0:
+		_skin_vertex(st, bones, weights)
+		st.set_uv(uv0)
+		st.add_vertex(v0)
+		_skin_vertex(st, bones, weights)
+		st.set_uv(uv2)
+		st.add_vertex(v2)
+		_skin_vertex(st, bones, weights)
+		st.set_uv(uv1)
+		st.add_vertex(v1)
+	else:
+		_skin_vertex(st, bones, weights)
+		st.set_uv(uv0)
+		st.add_vertex(v0)
+		_skin_vertex(st, bones, weights)
+		st.set_uv(uv1)
+		st.add_vertex(v1)
+		_skin_vertex(st, bones, weights)
+		st.set_uv(uv2)
+		st.add_vertex(v2)
+
+
+func _ring_center(ring: Array) -> Vector3:
+	var sum := Vector3.ZERO
+	for v in ring:
+		sum += v
+	return sum / maxf(1.0, ring.size())
+
+
+func _cap_ring(
+	st: SurfaceTool,
+	ring: Array,
+	normal_dir: Vector3,
+	bones: PackedInt32Array,
+	weights: PackedFloat32Array,
+	v_coord := 0.5
+):
+	var c := _ring_center(ring) + normal_dir * 0.008
+	var segs := ring.size()
+	var inside_center := c - normal_dir * 0.08
+	for i in segs:
+		var j := (i + 1) % segs
+		var u0 := float(i) / segs
+		var u1 := float(i + 1) / segs
+		_emit_outward_tri(st, ring[i], ring[j], c, Vector2(u0, v_coord), Vector2(u1, v_coord), Vector2(0.5, v_coord), inside_center, bones, weights)
+
+
 func _add_loft(
 	st: SurfaceTool,
 	rings: Array,
-	closed_cap_start: bool,
-	closed_cap_end: bool,
+	cap_start: bool,
+	cap_end: bool,
 	bones: PackedInt32Array,
 	weights: PackedFloat32Array,
 	u_scale := 1.0,
@@ -269,20 +344,21 @@ func _add_loft(
 	for r in rings.size() - 1:
 		var a: Array = rings[r]
 		var b: Array = rings[r + 1]
+		var center := (_ring_center(a) + _ring_center(b)) * 0.5
 		var v0 := float(r) / maxf(1.0, rings.size() - 1) * v_scale
 		var v1 := float(r + 1) / maxf(1.0, rings.size() - 1) * v_scale
 		for i in segs:
 			var j := (i + 1) % segs
 			var u0 := float(i) / segs * u_scale
 			var u1 := float(i + 1) / segs * u_scale
-			var pa: Vector3 = a[i]
-			var pb: Vector3 = a[j]
-			var pc: Vector3 = b[j]
-			var pd: Vector3 = b[i]
-			for vert_uv in [[pa, Vector2(u0, v0)], [pb, Vector2(u1, v0)], [pc, Vector2(u1, v1)], [pa, Vector2(u0, v0)], [pc, Vector2(u1, v1)], [pd, Vector2(u0, v1)]]:
-				_skin_vertex(st, bones, weights)
-				st.set_uv(vert_uv[1])
-				st.add_vertex(vert_uv[0])
+			_emit_outward_tri(st, a[i], a[j], b[j], Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), center, bones, weights)
+			_emit_outward_tri(st, a[i], b[j], b[i], Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1), center, bones, weights)
+	if cap_start and rings.size() >= 2:
+		var n0 := (_ring_center(rings[0]) - _ring_center(rings[1])).normalized()
+		_cap_ring(st, rings[0], n0, bones, weights, 0.0)
+	if cap_end and rings.size() >= 2:
+		var n1 := (_ring_center(rings.back()) - _ring_center(rings[rings.size() - 2])).normalized()
+		_cap_ring(st, rings.back(), n1, bones, weights, v_scale)
 
 
 func _ellipse_ring(center: Vector3, rx: float, rz: float, segs: int, tilt := 0.0) -> Array:
@@ -303,7 +379,8 @@ func _limb_loft(
 	bone0: int,
 	bone1: int,
 	segs := 12,
-	steps := 4
+	steps := 4,
+	cap_ends := false
 ):
 	var dir := (p1 - p0).normalized()
 	var up_ref := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.92 else Vector3.RIGHT
@@ -325,24 +402,29 @@ func _limb_loft(
 		var w0 := 1.0 - w1
 		var a: Array = rings[s]
 		var b: Array = rings[s + 1]
+		var center := p0.lerp(p1, (s + 0.5) / steps)
+		var bones := PackedInt32Array([bone0, bone1, 0, 0])
+		var weights := PackedFloat32Array([w0, w1, 0.0, 0.0])
 		for i in segs:
 			var j := (i + 1) % segs
-			var bones := PackedInt32Array([bone0, bone1, 0, 0])
-			var weights := PackedFloat32Array([w0, w1, 0.0, 0.0])
-			for vert in [a[i], a[j], b[j], a[i], b[j], b[i]]:
-				_skin_vertex(st, bones, weights)
-				st.set_uv(Vector2(float(i) / segs, t))
-				st.add_vertex(vert)
+			var u0 := float(i) / segs
+			var u1 := float(i + 1) / segs
+			_emit_outward_tri(st, a[i], a[j], b[j], Vector2(u0, t), Vector2(u1, t), Vector2(u1, t + 1.0 / steps), center, bones, weights)
+			_emit_outward_tri(st, a[i], b[j], b[i], Vector2(u0, t), Vector2(u1, t + 1.0 / steps), Vector2(u0, t + 1.0 / steps), center, bones, weights)
+	if cap_ends:
+		_cap_ring(st, rings[0], -dir, PackedInt32Array([bone0, bone1, 0, 0]), PackedFloat32Array([1.0, 0.0, 0.0, 0.0]), 0.0)
+		_cap_ring(st, rings.back(), dir, PackedInt32Array([bone0, bone1, 0, 0]), PackedFloat32Array([0.0, 1.0, 0.0, 0.0]), 1.0)
 
 
 func build_sculpted_head_surface(head_origin: Vector3, head_bone: int, neck_bone: int, mat: Material) -> Dictionary:
-	var segs := 32
-	var stacks := 22
+	var segs := 40
+	var stacks := 28
 	var st_base := SurfaceTool.new()
 	var st_blink := SurfaceTool.new()
 	st_base.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st_blink.begin(Mesh.PRIMITIVE_TRIANGLES)
 
+	var head_center := head_origin + Vector3(0, 0.072, 0)
 	var grid_base := []
 	var grid_blink := []
 	var uvs := []
@@ -357,28 +439,28 @@ func build_sculpted_head_surface(head_origin: Vector3, head_bone: int, neck_bone
 			var sx := sin(phi) * sin(theta)
 			var sy := cos(phi)
 			var sz := -sin(phi) * cos(theta)
-			# Anime sculpted head proportions
-			var rx := 0.145
-			var ry := 0.170
-			var rz := 0.156
-			# Taper jawline/chin below eye line
-			var chin_factor := clampf((phi - 1.58) / 1.15, 0.0, 1.0)
-			rx *= 1.0 - 0.42 * chin_factor
-			rz *= 1.0 - 0.28 * chin_factor
+			# Sculpted anime Xianxia head proportions
+			var rx := 0.140
+			var ry := 0.168
+			var rz := 0.152
+			var chin_factor := clampf((phi - 1.56) / 1.12, 0.0, 1.0)
+			rx *= 1.0 - 0.48 * pow(chin_factor, 1.15)
+			rz *= 1.0 - 0.30 * chin_factor
 			var front := maxf(0.0, -sz)
-			# Sculpt nose bridge & subtle chin point
-			var nose := exp(-pow(theta / 0.18, 2.0)) * exp(-pow((phi - 1.72) / 0.24, 2.0)) * 0.022
-			# Subtle eye socket depression under brow
-			var eye_socket := exp(-pow((absf(theta) - 0.42) / 0.24, 2.0)) * exp(-pow((phi - 1.54) / 0.16, 2.0)) * 0.008
-			var p := head_origin + Vector3(sx * rx, sy * ry + 0.07, sz * rz - nose + eye_socket)
+			# Subtle front cheek flattening for crisp anime 3/4 silhouette + gentle chin projection
+			var flatten := exp(-pow((phi - 1.78) / 0.34, 2.0)) * front * 0.008
+			var nose := exp(-pow(theta / 0.14, 2.0)) * exp(-pow((phi - 1.72) / 0.20, 2.0)) * 0.021
+			var eye_socket := exp(-pow((absf(theta) - 0.35) / 0.22, 2.0)) * exp(-pow((phi - 1.49) / 0.15, 2.0)) * 0.006
+			var p := head_center + Vector3(sx * rx, sy * ry, sz * rz + flatten - nose + eye_socket)
 			var p_blink := p
-			# Blink morph pulls upper eye region gently down
-			if front > 0.35 and absf(theta) > 0.18 and absf(theta) < 0.65 and phi > 1.38 and phi < 1.60:
-				p_blink.y -= 0.018 * (1.0 - absf(phi - 1.49) / 0.11)
-			var uv := Vector2(0.05, 0.05)
-			if sz < 0.08:
-				uv.x = clampf(0.5 + theta / PI * 0.88, 0.08, 0.92)
-				uv.y = clampf(0.5 - (p.y - head_origin.y - 0.065) / 0.34 * 0.92, 0.06, 0.94)
+			# Morph upper eyelid region along vertical eye strip matching planar UV (dx~0.046, dy~+0.014)
+			var dy := p.y - head_center.y
+			if sz < -0.04 and absf(p.x) > 0.018 and absf(p.x) < 0.080 and dy > -0.004 and dy < 0.042:
+				p_blink.y -= 0.018 * (1.0 - clampf(absf(dy - 0.022) / 0.020, 0.0, 1.0))
+			var uv := Vector2(0.03, 0.03)
+			if sz < 0.05:
+				uv.x = clampf(0.5 + p.x / 0.28, 0.07, 0.93)
+				uv.y = clampf(0.5 - (p.y - head_center.y) / 0.32, 0.07, 0.93)
 			v_row.append(p)
 			v_blink_row.append(p_blink)
 			uv_row.append(uv)
@@ -390,21 +472,36 @@ func build_sculpted_head_surface(head_origin: Vector3, head_bone: int, neck_bone
 	var weights := PackedFloat32Array([1.0, 0.0, 0.0, 0.0])
 	for r in stacks:
 		for c in segs:
-			for tri in [[r, c], [r, c + 1], [r + 1, c + 1], [r, c], [r + 1, c + 1], [r + 1, c]]:
-				var rr: int = tri[0]
-				var cc: int = tri[1]
-				_skin_vertex(st_base, bones, weights)
-				st_base.set_uv(uvs[rr][cc])
-				st_base.add_vertex(grid_base[rr][cc])
-				_skin_vertex(st_blink, bones, weights)
-				st_blink.set_uv(uvs[rr][cc])
-				st_blink.add_vertex(grid_blink[rr][cc])
+			_emit_outward_tri(
+				st_base,
+				grid_base[r][c], grid_base[r][c + 1], grid_base[r + 1][c + 1],
+				uvs[r][c], uvs[r][c + 1], uvs[r + 1][c + 1],
+				head_center, bones, weights
+			)
+			_emit_outward_tri(
+				st_base,
+				grid_base[r][c], grid_base[r + 1][c + 1], grid_base[r + 1][c],
+				uvs[r][c], uvs[r + 1][c + 1], uvs[r + 1][c],
+				head_center, bones, weights
+			)
+			_emit_outward_tri(
+				st_blink,
+				grid_blink[r][c], grid_blink[r][c + 1], grid_blink[r + 1][c + 1],
+				uvs[r][c], uvs[r][c + 1], uvs[r + 1][c + 1],
+				head_center, bones, weights
+			)
+			_emit_outward_tri(
+				st_blink,
+				grid_blink[r][c], grid_blink[r + 1][c + 1], grid_blink[r + 1][c],
+				uvs[r][c], uvs[r + 1][c + 1], uvs[r + 1][c],
+				head_center, bones, weights
+			)
 
-	# Add ears & sculpted hands on steering grips
+	# Low-profile tucked ears
 	for side in [-1.0, 1.0]:
-		var ear := head_origin + Vector3(side * 0.145, 0.045, 0.01)
-		_limb_loft(st_base, ear + Vector3(0, -0.025, 0), ear + Vector3(0, 0.032, 0.01), 0.022, 0.018, head_bone, head_bone, 8, 2)
-		_limb_loft(st_blink, ear + Vector3(0, -0.025, 0), ear + Vector3(0, 0.032, 0.01), 0.022, 0.018, head_bone, head_bone, 8, 2)
+		var ear := head_origin + Vector3(side * 0.136, 0.056, 0.015)
+		_limb_loft(st_base, ear + Vector3(0, -0.022, 0), ear + Vector3(side * 0.005, 0.028, 0.012), 0.017, 0.014, head_bone, head_bone, 8, 2, true)
+		_limb_loft(st_blink, ear + Vector3(0, -0.022, 0), ear + Vector3(side * 0.005, 0.028, 0.012), 0.017, 0.014, head_bone, head_bone, 8, 2, true)
 
 	st_base.generate_normals()
 	st_blink.generate_normals()
@@ -420,7 +517,45 @@ func build_sculpted_head_surface(head_origin: Vector3, head_bone: int, neck_bone
 	return {"arrays": base_arr, "delta": delta, "material": mat}
 
 
-func _add_bang_strand(st: SurfaceTool, points: Array, widths: Array, bone_id: int):
+# Continuous hair dome wrapping the crown, temples, and nape so zero bald gap appears above the hairline.
+func _add_hair_cap(st: SurfaceTool, head_origin: Vector3, head_bone: int):
+	var head_center := head_origin + Vector3(0, 0.072, 0.0)
+	var segs := 36
+	var stacks := 16
+	var bones := PackedInt32Array([head_bone, 0, 0, 0])
+	var weights := PackedFloat32Array([1.0, 0.0, 0.0, 0.0])
+	var grid := []
+	var uvs := []
+	for r in stacks + 1:
+		var t := float(r) / stacks
+		var row := []
+		var uv_row := []
+		for c in segs + 1:
+			var theta := TAU * float(c) / segs - PI
+			var front_t := 1.0 - smoothstep(0.55, 1.35, absf(theta))
+			# High sleek hairline over forehead (phi ~ 1.04) with subtle center part, dropping to nape in back (phi ~ 2.48)
+			var part_notch := 0.07 * exp(-pow(theta / 0.22, 2.0))
+			var hairline_phi := lerpf(2.48, 1.04 + part_notch, front_t)
+			var phi := t * hairline_phi
+			var sx := sin(phi) * sin(theta)
+			var sy := cos(phi)
+			var sz := -sin(phi) * cos(theta)
+			var rx := 0.151
+			var ry := 0.178
+			var rz := 0.165
+			var back_lift := (1.0 - front_t) * 0.015 * sin(phi)
+			var p := head_center + Vector3(sx * rx, sy * ry + 0.008, sz * rz + back_lift)
+			row.append(p)
+			uv_row.append(Vector2(float(c) / segs * 2.0, t))
+		grid.append(row)
+		uvs.append(uv_row)
+	for r in stacks:
+		for c in segs:
+			_emit_outward_tri(st, grid[r][c], grid[r][c + 1], grid[r + 1][c + 1], uvs[r][c], uvs[r][c + 1], uvs[r + 1][c + 1], head_center, bones, weights)
+			_emit_outward_tri(st, grid[r][c], grid[r + 1][c + 1], grid[r + 1][c], uvs[r][c], uvs[r + 1][c + 1], uvs[r + 1][c], head_center, bones, weights)
+
+
+func _add_hair_lock(st: SurfaceTool, points: Array, widths: Array, bone_id: int, head_center: Vector3):
 	var bones := PackedInt32Array([bone_id, 0, 0, 0])
 	var weights := PackedFloat32Array([1.0, 0.0, 0.0, 0.0])
 	var rings := []
@@ -428,14 +563,18 @@ func _add_bang_strand(st: SurfaceTool, points: Array, widths: Array, bone_id: in
 		var p: Vector3 = points[i]
 		var w: float = widths[i]
 		var tang: Vector3 = (points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)]).normalized()
-		var out_dir := Vector3(p.x, 0.0, p.z - 0.02).normalized()
-		var side: Vector3 = tang.cross(out_dir).normalized()
-		var thick := w * 0.28
-		rings.append([p - side * w, p + out_dir * thick, p + side * w, p - out_dir * thick * 0.5])
-	_add_loft(st, rings, false, false, bones, weights, 1.0, 1.0)
+		var radial := Vector3(p.x - head_center.x, 0.15 * (p.y - head_center.y), p.z - head_center.z).normalized()
+		var side := tang.cross(radial)
+		if side.length_squared() < 0.001:
+			side = Vector3.RIGHT
+		else:
+			side = side.normalized()
+		var thick := w * 0.34
+		rings.append([p - side * w, p + radial * thick, p + side * w, p - radial * thick * 0.45])
+	_add_loft(st, rings, true, true, bones, weights, 1.0, 1.0)
 
 
-func _add_bone_chain_hair(st: SurfaceTool, chain_bones: Array, origin: Vector3, radii: Array, spread_x := 0.0):
+func _add_bone_chain_hair(st: SurfaceTool, chain_bones: Array, origin: Vector3, radii: Array, spread_x := 0.0, flat_ratio := 0.65):
 	var segs := 10
 	var rings := []
 	var ring_bones := []
@@ -446,15 +585,16 @@ func _add_bone_chain_hair(st: SurfaceTool, chain_bones: Array, origin: Vector3, 
 		var b0 := floori(b_f)
 		var b1 := mini(b0 + 1, seg_count - 1)
 		var w1 := b_f - b0
-		var center := origin + Vector3(spread_x * (1.0 + t * 0.6), -t * 0.58, t * 0.42 + 0.06 * sin(PI * t))
-		var rx: float = lerpf(radii[0], radii[1], pow(t, 1.4))
-		var rz: float = rx * 0.65
-		rings.append(_ellipse_ring(center, rx, rz, segs, -0.55))
+		var center := origin + Vector3(spread_x * (0.4 + t * 0.9), -t * 0.56, t * 0.36 + 0.05 * sin(PI * t))
+		var rx: float = lerpf(radii[0], radii[1], pow(t, 1.35))
+		var rz: float = rx * flat_ratio
+		rings.append(_ellipse_ring(center, rx, rz, segs, -0.42))
 		ring_bones.append([chain_bones[b0], chain_bones[b1], 1.0 - w1, w1])
 	for r in rings.size() - 1:
 		var a: Array = rings[r]
 		var b: Array = rings[r + 1]
 		var rb: Array = ring_bones[r]
+		var center := (_ring_center(a) + _ring_center(b)) * 0.5
 		var bones := PackedInt32Array([rb[0], rb[1], 0, 0])
 		var weights := PackedFloat32Array([rb[2], rb[3], 0.0, 0.0])
 		var v0 := float(r) / (rings.size() - 1)
@@ -463,10 +603,9 @@ func _add_bone_chain_hair(st: SurfaceTool, chain_bones: Array, origin: Vector3, 
 			var j := (i + 1) % segs
 			var u0 := float(i) / segs
 			var u1 := float(i + 1) / segs
-			for vert_uv in [[a[i], Vector2(u0, v0)], [a[j], Vector2(u1, v0)], [b[j], Vector2(u1, v1)], [a[i], Vector2(u0, v0)], [b[j], Vector2(u1, v1)], [b[i], Vector2(u0, v1)]]:
-				_skin_vertex(st, bones, weights)
-				st.set_uv(vert_uv[1])
-				st.add_vertex(vert_uv[0])
+			_emit_outward_tri(st, a[i], a[j], b[j], Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), center, bones, weights)
+			_emit_outward_tri(st, a[i], b[j], b[i], Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1), center, bones, weights)
+	_cap_ring(st, rings.back(), Vector3(spread_x * 0.2, -1.0, 0.5).normalized(), PackedInt32Array([chain_bones.back(), chain_bones.back(), 0, 0]), PackedFloat32Array([1.0, 0.0, 0.0, 0.0]), 1.0)
 
 
 func _blend_array(main_arr: Array, delta: PackedVector3Array) -> Array:
@@ -488,22 +627,24 @@ func build_driver_scene(driver: int, face_tex: Texture2D, silk_tex: Texture2D, h
 	var mat_robe := make_mat("Mat_Robe_Primary", Color(ROBE_HEX[driver]), 0.50, 0.0, silk_tex)
 	var mat_trim := make_mat("Mat_Robe_Trim", Color(TRIM_HEX[driver]), 0.52, 0.0, silk_tex)
 	var mat_skin := make_mat("Mat_Skin", Color.WHITE, 0.62, 0.0, face_tex)
-	var mat_hair := make_mat("Mat_Hair", Color(HAIR_HEX[driver]), 0.39, 0.0, hair_tex)
+	var mat_hair := make_mat("Mat_Hair", Color(HAIR_HEX[driver]), 0.36, 0.0, hair_tex)
 	var mat_gold := make_mat("Mat_Metal_Gold", Color("d1a45c"), 0.24, 0.56, gold_tex)
+	var mat_leather := make_mat("Mat_Leather", Color("3d271c"), 0.58, 0.0, null)
 
 	var mesh := ArrayMesh.new()
 	mesh.add_blend_shape("blink")
 
-	# Surface 0: Sculpted Head + Neck + Hands (Mat_Skin) with blink BlendShape
+	# Surface 0: Sculpted Head + Neck (Mat_Skin) with blink BlendShape
 	var head_data := build_sculpted_head_surface(origins[b.Head], b.Head, b.Neck, mat_skin)
 	var st_skin_extra := SurfaceTool.new()
 	st_skin_extra.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_limb_loft(st_skin_extra, origins[b.Neck] - Vector3(0, 0.04, 0), origins[b.Head] + Vector3(0, 0.04, 0), 0.068, 0.062, b.Neck, b.Head, 14, 3)
-	for side_key in [["LeftLowerArm", "LeftHand"], ["RightLowerArm", "RightHand"]]:
-		var p_hand: Vector3 = origins[b[side_key[1]]]
-		_limb_loft(st_skin_extra, p_hand + Vector3(0, 0, 0.03), p_hand + Vector3(0, -0.01, -0.065), 0.052, 0.042, b[side_key[1]], b[side_key[1]], 10, 3)
+	_limb_loft(st_skin_extra, origins[b.Neck] - Vector3(0, 0.04, 0), origins[b.Head] + Vector3(0, 0.04, 0), 0.064, 0.058, b.Neck, b.Head, 14, 3)
 	st_skin_extra.generate_normals()
 	var extra_arr := st_skin_extra.commit_to_arrays()
+	var plain_uvs := PackedVector2Array()
+	plain_uvs.resize(extra_arr[Mesh.ARRAY_VERTEX].size())
+	plain_uvs.fill(Vector2(0.03, 0.03))
+	extra_arr[Mesh.ARRAY_TEX_UV] = plain_uvs
 	var head_arr: Array = head_data.arrays
 	var extra_verts: PackedVector3Array = extra_arr[Mesh.ARRAY_VERTEX]
 	var zero_delta := PackedVector3Array()
@@ -519,12 +660,13 @@ func build_driver_scene(driver: int, face_tex: Texture2D, silk_tex: Texture2D, h
 	# Surface 1: Primary Silk Robe + Wide Sleeves (Mat_Robe_Primary)
 	var st_robe := SurfaceTool.new()
 	st_robe.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var chest_scale := 1.05 if driver == 1 else 1.0
 	var torso_rings := [
-		_ellipse_ring(origins[b.Hips] + Vector3(0, -0.02, 0), 0.22, 0.16, 16, 0.08),
-		_ellipse_ring(origins[b.Spine], 0.185, 0.14, 16, 0.12),
-		_ellipse_ring(origins[b.Chest] + Vector3(0, 0.08, 0), 0.245, 0.165, 16, 0.18),
-		_ellipse_ring(origins[b.Chest] + Vector3(0, 0.24, -0.03), 0.22, 0.14, 16, 0.16),
-		_ellipse_ring(origins[b.Neck] + Vector3(0, 0.02, 0), 0.105, 0.095, 16, 0.10)
+		_ellipse_ring(origins[b.Hips] + Vector3(0, -0.02, 0), 0.215, 0.155, 16, 0.08),
+		_ellipse_ring(origins[b.Spine], 0.185, 0.140, 16, 0.12),
+		_ellipse_ring(origins[b.Chest] + Vector3(0, 0.08, 0), 0.245 * chest_scale, 0.160, 16, 0.18),
+		_ellipse_ring(origins[b.Chest] + Vector3(0, 0.24, -0.02), 0.220 * chest_scale, 0.138, 16, 0.16),
+		_ellipse_ring(origins[b.Neck] + Vector3(0, 0.02, 0), 0.098, 0.090, 16, 0.10)
 	]
 	var torso_bones := [
 		[b.Hips, b.Spine, 0.8, 0.2],
@@ -534,15 +676,15 @@ func build_driver_scene(driver: int, face_tex: Texture2D, silk_tex: Texture2D, h
 	]
 	for r in torso_rings.size() - 1:
 		var tb: Array = torso_bones[r]
-		_add_loft(st_robe, [torso_rings[r], torso_rings[r + 1]], false, false, PackedInt32Array([tb[0], tb[1], 0, 0]), PackedFloat32Array([tb[2], tb[3], 0.0, 0.0]), 2.0, 1.0)
+		_add_loft(st_robe, [torso_rings[r], torso_rings[r + 1]], false, r == torso_rings.size() - 2, PackedInt32Array([tb[0], tb[1], 0, 0]), PackedFloat32Array([tb[2], tb[3], 0.0, 0.0]), 2.0, 1.0)
 	for arm_pair in [["LeftUpperArm", "LeftLowerArm"], ["RightUpperArm", "RightLowerArm"]]:
-		_limb_loft(st_robe, origins[b[arm_pair[0]]], origins[b[arm_pair[1]]], 0.082, 0.105, b[arm_pair[0]], b[arm_pair[1]], 12, 4)
+		_limb_loft(st_robe, origins[b[arm_pair[0]]], origins[b[arm_pair[1]]], 0.084, 0.102, b[arm_pair[0]], b[arm_pair[1]], 12, 4, true)
 	if driver == 2:
 		_add_loft(
 			st_robe,
 			[
-				_ellipse_ring(origins[b.Head] + Vector3(0, 0.145, 0.01), 0.158, 0.165, 18, 0.0),
-				_ellipse_ring(origins[b.Head] + Vector3(0, 0.185, 0.01), 0.156, 0.163, 18, 0.0)
+				_ellipse_ring(origins[b.Head] + Vector3(0, 0.145, 0.01), 0.158, 0.172, 20, 0.0),
+				_ellipse_ring(origins[b.Head] + Vector3(0, 0.188, 0.01), 0.155, 0.168, 20, 0.0)
 			],
 			false,
 			false,
@@ -556,21 +698,25 @@ func build_driver_scene(driver: int, face_tex: Texture2D, silk_tex: Texture2D, h
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, robe_arr, [_blend_array(robe_arr, robe_zero)])
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat_robe)
 
-	# Surface 2: Inner Cross-Collar, Hakama Trousers & Silk Ribbons (Mat_Robe_Trim)
+	# Surface 2: Crisp Cross-Collar, Hakama Trousers & Silk Ribbons (Mat_Robe_Trim)
 	var st_trim := SurfaceTool.new()
 	st_trim.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var chest_center: Vector3 = origins[b.Chest]
 	for side in [-1.0, 1.0]:
 		var lapel := [
-			origins[b.Chest] + Vector3(side * 0.12, 0.25, -0.08),
-			origins[b.Chest] + Vector3(side * 0.04, 0.14, -0.155),
-			origins[b.Spine] + Vector3(-side * 0.02, 0.03, -0.145)
+			origins[b.Neck] + Vector3(side * 0.088, 0.022, -0.022),
+			chest_center + Vector3(side * 0.095, 0.245, -0.098),
+			chest_center + Vector3(side * 0.062, 0.165, -0.162),
+			chest_center + Vector3(side * 0.012, 0.075, -0.178),
+			origins[b.Spine] + Vector3(-side * 0.042, 0.010, -0.158)
 		]
-		_add_bang_strand(st_trim, lapel, [0.042, 0.045, 0.035], b.Chest)
+		_add_hair_lock(st_trim, lapel, [0.026, 0.030, 0.032, 0.028, 0.022], b.Chest, chest_center + Vector3(0, 0.10, 0.02))
 		var leg_u := "LeftUpperLeg" if side < 0 else "RightUpperLeg"
 		var leg_l := "LeftLowerLeg" if side < 0 else "RightLowerLeg"
-		_limb_loft(st_trim, origins[b[leg_u]], origins[b[leg_l]], 0.105, 0.085, b[leg_u], b[leg_l], 12, 4)
-	_add_bone_chain_hair(st_trim, [b.Ribbon_L_01, b.Ribbon_L_02, b.Ribbon_L_03], origins[b.Ribbon_L_01], [0.026, 0.008], -0.05)
-	_add_bone_chain_hair(st_trim, [b.Ribbon_R_01, b.Ribbon_R_02, b.Ribbon_R_03], origins[b.Ribbon_R_01], [0.026, 0.008], 0.05)
+		_limb_loft(st_trim, origins[b[leg_u]], origins[b[leg_l]], 0.102, 0.084, b[leg_u], b[leg_l], 12, 4, true)
+	# Slender flowing silk ribbons flaring gently behind the shoulders
+	_add_bone_chain_hair(st_trim, [b.Ribbon_L_01, b.Ribbon_L_02, b.Ribbon_L_03], origins[b.Ribbon_L_01], [0.014, 0.004], -0.095, 0.24)
+	_add_bone_chain_hair(st_trim, [b.Ribbon_R_01, b.Ribbon_R_02, b.Ribbon_R_03], origins[b.Ribbon_R_01], [0.014, 0.004], 0.095, 0.24)
 	st_trim.generate_normals()
 	var trim_arr := st_trim.commit_to_arrays()
 	var trim_zero := PackedVector3Array()
@@ -578,54 +724,67 @@ func build_driver_scene(driver: int, face_tex: Texture2D, silk_tex: Texture2D, h
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, trim_arr, [_blend_array(trim_arr, trim_zero)])
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat_trim)
 
-	# Surface 3: Sculpted Layered Hair + Swept Bangs + Weighted Back Ponytail (Mat_Hair)
+	# Surface 3: Full Hair Cap, Parted Forehead Bangs, Side Locks, Capped Topknot & Back Hair (Mat_Hair)
 	var st_hair := SurfaceTool.new()
 	st_hair.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var ho: Vector3 = origins[b.Head]
-	var hair_rings := [
-		_ellipse_ring(ho + Vector3(0, 0.22, 0.05), 0.06, 0.06, 18),
-		_ellipse_ring(ho + Vector3(0, 0.18, 0.04), 0.155, 0.165, 18),
-		_ellipse_ring(ho + Vector3(0, 0.09, 0.06), 0.162, 0.175, 18),
-		_ellipse_ring(ho + Vector3(0, -0.02, 0.09), 0.135, 0.13, 18)
-	]
-	_add_loft(st_hair, hair_rings, false, false, PackedInt32Array([b.Head, 0, 0, 0]), PackedFloat32Array([1.0, 0.0, 0.0, 0.0]), 2.0, 1.0)
-	# Swept bangs & cheek-framing locks
+	var hc := ho + Vector3(0, 0.072, 0)
+	_add_hair_cap(st_hair, ho, b.Head)
+
+	# Sleek parted bangs & temple/cheek locks cleanly framing outside eyes (|x| > 0.095 at eye level)
 	for side in [-1.0, 1.0]:
-		_add_bang_strand(
+		var sweep_w := 0.028 if driver != 1 else 0.033
+		_add_hair_lock(
 			st_hair,
 			[
-				ho + Vector3(side * 0.02, 0.20, -0.10),
-				ho + Vector3(side * 0.075, 0.14, -0.155),
-				ho + Vector3(side * 0.115, 0.05, -0.142),
-				ho + Vector3(side * 0.130, -0.05, -0.095)
+				ho + Vector3(side * 0.015, 0.225, -0.065),
+				ho + Vector3(side * 0.072, 0.175, -0.145),
+				ho + Vector3(side * 0.118, 0.098, -0.128),
+				ho + Vector3(side * 0.140, 0.015, -0.092),
+				ho + Vector3(side * 0.132, -0.065, -0.055)
 			],
-			[0.036, 0.034, 0.024, 0.008],
-			b.Head
+			[sweep_w, sweep_w, 0.026, 0.018, 0.006],
+			b.Head,
+			hc
 		)
-		_add_bang_strand(
+		_add_hair_lock(
 			st_hair,
 			[
-				ho + Vector3(side * 0.09, 0.17, -0.07),
-				ho + Vector3(side * 0.145, 0.06, -0.085),
-				ho + Vector3(side * 0.152, -0.06, -0.055),
-				ho + Vector3(side * 0.135, -0.15, -0.02)
+				ho + Vector3(side * 0.092, 0.178, -0.050),
+				ho + Vector3(side * 0.144, 0.078, -0.068),
+				ho + Vector3(side * 0.152, -0.045, -0.036),
+				ho + Vector3(side * 0.134, -0.155, -0.005)
 			],
-			[0.034, 0.030, 0.020, 0.006],
-			b.Head
+			[0.030, 0.028, 0.020, 0.005],
+			b.Head,
+			hc
 		)
-	# Topknot bun
+	# Soft off-center wisp lock on Lingyun & Chiyu forehead peak (above brow height)
+	if driver == 0 or driver == 2:
+		_add_hair_lock(
+			st_hair,
+			[
+				ho + Vector3(0.014, 0.222, -0.075),
+				ho + Vector3(-0.012, 0.180, -0.146),
+				ho + Vector3(-0.024, 0.145, -0.150)
+			],
+			[0.015, 0.011, 0.003],
+			b.Head,
+			hc
+		)
+	# Capped high topknot bun
 	var bun := [
-		_ellipse_ring(ho + Vector3(0, 0.21, 0.06), 0.062, 0.062, 12),
-		_ellipse_ring(ho + Vector3(0, 0.27, 0.06), 0.072, 0.072, 12),
-		_ellipse_ring(ho + Vector3(0, 0.32, 0.06), 0.028, 0.028, 12)
+		_ellipse_ring(ho + Vector3(0, 0.215, 0.06), 0.060, 0.060, 14),
+		_ellipse_ring(ho + Vector3(0, 0.268, 0.06), 0.070, 0.070, 14),
+		_ellipse_ring(ho + Vector3(0, 0.312, 0.06), 0.032, 0.032, 14)
 	]
-	_add_loft(st_hair, bun, false, false, PackedInt32Array([b.Head, 0, 0, 0]), PackedFloat32Array([1.0, 0.0, 0.0, 0.0]), 1.0, 1.0)
-	# Weighted flowing back ponytail / cape locks
-	var tail_w := [0.068, 0.020] if driver != 1 else [0.082, 0.032]
-	_add_bone_chain_hair(st_hair, [b.Hair_Back_01, b.Hair_Back_02, b.Hair_Back_03, b.Hair_Back_04], origins[b.Hair_Back_01], tail_w, 0.0)
+	_add_loft(st_hair, bun, false, true, PackedInt32Array([b.Head, 0, 0, 0]), PackedFloat32Array([1.0, 0.0, 0.0, 0.0]), 1.0, 1.0)
+	# Weighted flowing back ponytail / side twin locks
+	var tail_w := [0.068, 0.022] if driver != 1 else [0.082, 0.034]
+	_add_bone_chain_hair(st_hair, [b.Hair_Back_01, b.Hair_Back_02, b.Hair_Back_03, b.Hair_Back_04], origins[b.Hair_Back_01], tail_w, 0.0, 0.58)
 	if driver == 3:
-		_add_bone_chain_hair(st_hair, [b.Hair_Back_01, b.Hair_Back_02, b.Hair_Back_03], origins[b.Hair_Back_01] + Vector3(-0.08, -0.06, -0.05), [0.032, 0.010], -0.04)
-		_add_bone_chain_hair(st_hair, [b.Hair_Back_01, b.Hair_Back_02, b.Hair_Back_03], origins[b.Hair_Back_01] + Vector3(0.08, -0.06, -0.05), [0.032, 0.010], 0.04)
+		_add_bone_chain_hair(st_hair, [b.Hair_Back_01, b.Hair_Back_02, b.Hair_Back_03], origins[b.Hair_Back_01] + Vector3(-0.08, -0.06, -0.04), [0.030, 0.010], -0.05, 0.72)
+		_add_bone_chain_hair(st_hair, [b.Hair_Back_01, b.Hair_Back_02, b.Hair_Back_03], origins[b.Hair_Back_01] + Vector3(0.08, -0.06, -0.04), [0.030, 0.010], 0.05, 0.72)
 	st_hair.generate_normals()
 	var hair_arr := st_hair.commit_to_arrays()
 	var hair_zero := PackedVector3Array()
@@ -633,7 +792,7 @@ func build_driver_scene(driver: int, face_tex: Texture2D, silk_tex: Texture2D, h
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, hair_arr, [_blend_array(hair_arr, hair_zero)])
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat_hair)
 
-	# Surface 4: Gold Shoulder Armor, Belt, Bracers & Boots (Mat_Metal_Gold)
+	# Surface 4: Gold Shoulder Pauldrons, Waist Belt, Armored Bracers & Shin Guards (Mat_Metal_Gold)
 	var st_gold := SurfaceTool.new()
 	st_gold.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_limb_loft(st_gold, origins[b.Hips] + Vector3(0, 0.14, 0), origins[b.Hips] + Vector3(0, 0.22, 0), 0.205, 0.195, b.Hips, b.Spine, 16, 2)
@@ -644,12 +803,9 @@ func build_driver_scene(driver: int, face_tex: Texture2D, silk_tex: Texture2D, h
 		var h_key := "LeftHand" if side < 0 else "RightHand"
 		var ll_key := "LeftLowerLeg" if side < 0 else "RightLowerLeg"
 		var f_key := "LeftFoot" if side < 0 else "RightFoot"
-		# Shoulder pauldron
-		_limb_loft(st_gold, origins[b[u_key]] + Vector3(-side * 0.04, 0.04, 0), origins[b[u_key]] + Vector3(side * 0.09, -0.02, 0), 0.095, 0.075, b[sh_key], b[u_key], 10, 2)
-		# Armored forearm bracer
-		_limb_loft(st_gold, origins[b[l_key]], origins[b[h_key]] + Vector3(0, 0, 0.04), 0.072, 0.056, b[l_key], b[l_key], 12, 3)
-		# Riding boots
-		_limb_loft(st_gold, origins[b[ll_key]], origins[b[f_key]], 0.076, 0.062, b[ll_key], b[f_key], 10, 3)
+		_limb_loft(st_gold, origins[b[u_key]] + Vector3(-side * 0.035, 0.045, 0), origins[b[u_key]] + Vector3(side * 0.088, -0.015, 0), 0.092, 0.072, b[sh_key], b[u_key], 10, 2, true)
+		_limb_loft(st_gold, origins[b[l_key]], origins[b[h_key]] + Vector3(0, 0, 0.055), 0.072, 0.055, b[l_key], b[l_key], 12, 3, true)
+		_limb_loft(st_gold, origins[b[ll_key]], origins[b[f_key]], 0.076, 0.060, b[ll_key], b[f_key], 10, 3, true)
 	st_gold.generate_normals()
 	var gold_arr := st_gold.commit_to_arrays()
 	var gold_zero := PackedVector3Array()
@@ -657,9 +813,24 @@ func build_driver_scene(driver: int, face_tex: Texture2D, silk_tex: Texture2D, h
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, gold_arr, [_blend_array(gold_arr, gold_zero)])
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat_gold)
 
+	# Surface 5: Warm Leather Driving Gloves & Boot Tips (Mat_Leather) - snugly grips wheel without skin clipping
+	var st_leather := SurfaceTool.new()
+	st_leather.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for h_key in ["LeftHand", "RightHand"]:
+		var ph: Vector3 = origins[b[h_key]]
+		_limb_loft(st_leather, ph + Vector3(0, 0.005, 0.035), ph + Vector3(0, -0.005, -0.025), 0.052, 0.044, b[h_key], b[h_key], 10, 2, true)
+	st_leather.generate_normals()
+	var leather_arr := st_leather.commit_to_arrays()
+	var leather_zero := PackedVector3Array()
+	leather_zero.resize(leather_arr[Mesh.ARRAY_VERTEX].size())
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, leather_arr, [_blend_array(leather_arr, leather_zero)])
+	mesh.surface_set_material(mesh.get_surface_count() - 1, mat_leather)
+
 	var body_inst := MeshInstance3D.new()
 	body_inst.name = "DriverBody"
 	body_inst.mesh = mesh
+	body_inst.skin = skel.create_skin_from_rest_transforms()
+	body_inst.skeleton = NodePath("..")
 	skel.add_child(body_inst)
 	body_inst.owner = root_node
 
@@ -723,25 +894,22 @@ func build_crown_scene(crown_id: int, gold_tex: Texture2D) -> Node3D:
 	var mat_gold := make_mat("Mat_Metal_Gold", Color("d1a45c"), 0.24, 0.56, gold_tex)
 	var mat_jade := make_mat("Mat_Jade_Gem", Color("66d4bd"), 0.22, 0.0, null)
 
-	# Crown base band around topknot (CrownSocket is at Head origin; topknot sits at (0, 0.24, 0.06))
 	var base := Vector3(0, 0.23, 0.06)
 	_add_loft(
 		st_gold,
-		[_ellipse_ring(base - Vector3(0, 0.025, 0), 0.080, 0.080, 16), _ellipse_ring(base + Vector3(0, 0.032, 0), 0.086, 0.086, 16)],
+		[_ellipse_ring(base - Vector3(0, 0.025, 0), 0.078, 0.078, 16), _ellipse_ring(base + Vector3(0, 0.032, 0), 0.084, 0.084, 16)],
 		false,
-		false,
+		true,
 		PackedInt32Array([0, 0, 0, 0]),
 		PackedFloat32Array([1.0, 0.0, 0.0, 0.0])
 	)
-	# Horizontal hairpin
-	_limb_loft(st_gold, base + Vector3(-0.18, 0.025, 0.0), base + Vector3(0.18, 0.042, 0.0), 0.011, 0.008, 0, 0, 8, 2)
-	_limb_loft(st_jade, base + Vector3(0.16, 0.040, 0.0), base + Vector3(0.21, 0.045, 0.0), 0.022, 0.014, 0, 0, 10, 2)
-	# Front jewel
-	_limb_loft(st_jade, base + Vector3(0, 0.005, -0.082), base + Vector3(0, 0.042, -0.092), 0.024, 0.018, 0, 0, 10, 2)
+	_limb_loft(st_gold, base + Vector3(-0.15, 0.024, 0.0), base + Vector3(0.15, 0.038, 0.0), 0.010, 0.008, 0, 0, 8, 2, true)
+	_limb_loft(st_jade, base + Vector3(0.135, 0.036, 0.0), base + Vector3(0.18, 0.042, 0.0), 0.020, 0.012, 0, 0, 10, 2, true)
+	_limb_loft(st_jade, base + Vector3(0, 0.006, -0.078), base + Vector3(0, 0.040, -0.088), 0.022, 0.016, 0, 0, 10, 2, true)
 	if crown_id == 1:
 		for side in [-1.0, 1.0]:
-			_limb_loft(st_gold, base + Vector3(side * 0.065, 0.02, 0.0), base + Vector3(side * 0.135, 0.17, 0.02), 0.024, 0.005, 0, 0, 8, 3)
-			_limb_loft(st_gold, base + Vector3(side * 0.045, 0.02, -0.03), base + Vector3(side * 0.085, 0.13, -0.04), 0.018, 0.004, 0, 0, 8, 2)
+			_limb_loft(st_gold, base + Vector3(side * 0.062, 0.02, 0.0), base + Vector3(side * 0.125, 0.16, 0.02), 0.022, 0.005, 0, 0, 8, 3, true)
+			_limb_loft(st_gold, base + Vector3(side * 0.042, 0.02, -0.03), base + Vector3(side * 0.080, 0.12, -0.04), 0.017, 0.004, 0, 0, 8, 2, true)
 
 	var mesh := ArrayMesh.new()
 	st_gold.generate_normals()

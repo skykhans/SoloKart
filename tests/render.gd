@@ -106,10 +106,10 @@ func run():
 	assert(game.online.contact() == client.contacts.keys()[4])
 	game.online.disconnect_game()
 	assert(not game.online.field.visible)
-	for i in 3:
+	for i in game.Circuit.NAMES.size():
 		game.cfg.route = i
-		game.cfg.mode = i
-		game.cfg.model = i
+		game.cfg.mode = i % 3
+		game.cfg.model = i % 3
 		game.start()
 		game.countdown = 0
 		for step in 450:
@@ -132,6 +132,10 @@ func run():
 		d.finish = 96.32 + d.id * 1.26 if d.id < 7 else 0.0
 	game.profile.record(game.race)
 	game.open("result")
+	game.ceremony = game.Ceremony.new()
+	game.ceremony.build(game)
+	await capture("awards")
+	game.end_ceremony()
 	await capture("cup")
 	game.open("home")
 	root.size = Vector2i(1920, 1080)
@@ -152,7 +156,7 @@ func run():
 		var t := Time.get_ticks_usec()
 		if game.race.done:
 			rounds += 1
-			game.cfg.route = (game.cfg.route + 1) % 3
+			game.cfg.route = (game.cfg.route + 1) % game.Circuit.NAMES.size()
 			game.start()
 			game.countdown = 0
 			game.watch = 7

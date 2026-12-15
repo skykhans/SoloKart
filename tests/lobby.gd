@@ -123,9 +123,10 @@ func run():
 		for i in 2:
 			var kart = g.world.karts[i]
 			var color = g.Session.COLORS[3 if i == 0 else 1]
-			var body = kart.assemblies["body_%d_%s_%d" % [grid[i].x, color, i]]
+			var body = kart.assemblies["shell_%d_%s" % [grid[i].x, color]]
 			assert(kart.chassis.get_children().any(func(node): return node is MeshInstance3D and node.mesh == body))
-			assert(kart.head.get_child(-1).mesh == kart.assemblies["head_%d_%d" % [i, i]])
+			assert(kart.rig.root_node.scene_file_path == kart.rig.driver_path(grid[i].w))
+			assert(kart.rig.crown_node.scene_file_path == kart.rig.crown_path(grid[i].z))
 	var active = server.rooms.values()[0].race
 	active.drivers[1].inventory = [2, 1]
 	active.boxes[0].timer = 3
@@ -243,7 +244,7 @@ func run():
 	pump()
 	var client = a.online.client
 	assert(client.standings.personal == [1, 1016] and client.standings.entries.size() == 2)
-	for i in 3:
+	for i in a.Circuit.NAMES.size():
 		a.adjust("榜单类型", 1)
 		pump()
 		assert(client.standings.route == i and a.value("榜单类型") == a.Circuit.NAMES[i])

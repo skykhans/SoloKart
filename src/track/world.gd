@@ -21,7 +21,7 @@ func build(course):
 	var sky := ShaderMaterial.new()
 	sky.shader = preload("res://src/visual/peaks.gdshader")
 	sky.set_shader_parameter("mountains", preload("res://assets/world/clouds.png"))
-	var tone := Color(["fffaf3", "ffc1a2", "97b8eb"][track.index])
+	var tone := Color(["fffaf3", "ffc1a2", "97b8eb", "ffdfdf", "ffefbe", "93c7de"][track.index])
 	sky.set_shader_parameter("tint", tone)
 	sky.set_shader_parameter("aurora", track.index == 2)
 	sun.light_color = tone
@@ -30,7 +30,7 @@ func build(course):
 	env.sky.sky_material = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("cadfff")
-	env.ambient_light_energy = [0.49, 0.46, 0.43][track.index]
+	env.ambient_light_energy = [0.49, 0.46, 0.43, 0.48, 0.46, 0.39][track.index]
 	env.fog_enabled = true
 	env.fog_density = 0.0022
 	env.fog_light_color = tone
@@ -38,7 +38,7 @@ func build(course):
 	world.environment = env
 	add_child(world)
 	sun.rotation_degrees = Vector3(-48, -38, 0)
-	sun.light_energy = [0.39, 0.37, 0.24][track.index]
+	sun.light_energy = [0.39, 0.37, 0.24, 0.35, 0.43, 0.28][track.index]
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 56
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -104,7 +104,7 @@ func build_road():
 		var b: Vector2 = track.points[j]
 		var edges := [-9.3, -8.15, -7.95, 7.95, 8.15, 9.3]
 		var curb := "62857b" if i % 4 < 2 else "739184"
-		var colors := [curb, GOLD, ["91948d", "ac9582", "909fa7"][track.index], GOLD, curb]
+		var colors := [curb, GOLD, ["91948d", "ac9582", "909fa7", "bca69f", "c0b280", "859cb0"][track.index], GOLD, curb]
 		for k in 5:
 			st.set_color(Color(colors[k]))
 			var p := v3(a + track.sides[i] * edges[k], track.heights[i])
@@ -117,22 +117,10 @@ func build_road():
 				st.add_vertex(corners[corner])
 		for marker in track.pads:
 			if absf(marker - mid) < 4:
-				part(
-					v3(track.sample_at(mid), y + 0.025),
-					Vector3(15.0, 0.035, track.step * 0.8),
-					"75dfc9",
-					"box",
-					rot
-				)
-		if track.shortcut.has("pad") and absf(track.shortcut.pad - mid) < 4:
+				boost_strip(v3(track.sample_at(mid), y), seg_basis, 15.0)
+		if absf(track.shortcut.pad - mid) < 4:
 			var pad_lat: float = track.shortcut.side * (track.WIDTH + 2.5)
-			part(
-				v3(track.sample_at(mid, pad_lat), y + 0.025),
-				Vector3(6.5, 0.035, track.step * 0.8),
-				"75dfc9",
-				"box",
-				rot
-			)
+			boost_strip(v3(track.sample_at(mid, pad_lat), y), seg_basis, 6.5)
 		if track.in_shortcut(mid):
 			var lim: Vector2 = track.lateral_limits(mid)
 			var sc_side: int = track.shortcut.side
@@ -173,7 +161,7 @@ func build_road():
 				part(
 					pole + Vector3.UP * 4.2,
 					Vector3(1.1, 2.96, 0.075),
-					["20504a", "9d4033", "2f4566"][track.index],
+					["20504a", "9d4033", "2f4566", "9b475d", "89713c", "395e81"][track.index],
 					"box",
 					rot
 				)
@@ -227,6 +215,19 @@ func build_road():
 	title.pixel_size = 0.0086
 	title.position = Vector3(0, 7, 0.55)
 	add_child(title)
+
+
+func boost_strip(center: Vector3, frame: Basis, width: float):
+	var rot := frame.get_euler()
+	part(center + frame.y * 0.022, Vector3(width, 0.035, track.step), "18675d", "box", rot)
+	for side in [-1, 1]:
+		var edge := center + frame * Vector3(side * (width / 2 - 0.14), 0.05, 0)
+		part(edge, Vector3(0.22, 0.035, track.step), GOLD, "box", rot)
+		var slope := (frame * Basis(Vector3.UP, -side * 0.36)).get_euler()
+		for lane in ([-4.4, 0.0, 4.4] if width > 10 else [0.0]):
+			var p := center + frame * Vector3(lane + side * 0.96, 0.06, 0)
+			part(p, Vector3(2.15, 0.045, 0.56), "93f5dc", "box", slope)
+			part(p + frame.z * 0.37, Vector3(2.15, 0.035, 0.10), GOLD, "box", slope)
 
 
 func gate(center: Vector3, rot: Vector3, sector: int):

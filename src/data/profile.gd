@@ -1,4 +1,5 @@
 extends RefCounted
+const Circuit = preload("res://src/track/circuit.gd")
 const Controls = preload("res://src/app/controls.gd")
 const Motor = preload("res://src/kart/motor.gd")
 const PAINTS := ["青玉", "靛蓝", "琥珀", "朱砂", "绛紫", "桃夭", "鎏金", "玄墨"]
@@ -68,9 +69,9 @@ var data := {
 	"onboarded": false
 }
 const VERSION := 2
-const LIMITS := {
+static var LIMITS := {
 	"mode": [0, 5],
-	"route": [0, 2],
+	"route": [0, Circuit.NAMES.size() - 1],
 	"laps": [1, 5],
 	"level": [0, 2],
 	"count": [2, 8],
@@ -197,7 +198,7 @@ func valid_profile(p: Dictionary) -> bool:
 				return false
 		if p.cup.get("scores") is not Array or p.cup.scores.size() != 8:
 			return false
-		return p.cup.route > 0 and p.cup.scores.all(func(v): return v is int and v >= 0)
+		return p.cup.route in [1, 2] and p.cup.scores.all(func(v): return v is int and v >= 0)
 	return true
 
 

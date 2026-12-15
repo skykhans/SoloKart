@@ -48,7 +48,7 @@ const OnlineType = preload("res://src/net/online.gd")
 var online: OnlineType
 var profile := Profile.new()
 var cfg := profile.data
-var tracks := [null, null, null, null, null, null]
+var tracks := {}
 var instance_lock := PacketPeerUDP.new()
 var preview_key := ""
 var race: Session
@@ -67,6 +67,9 @@ var paint := 0
 var driver_sel := 0
 var helmet_sel := 0
 var ghost := PackedVector4Array()
+const Ceremony = preload("res://src/race/ceremony.gd")
+var ceremony: Ceremony
+var intro := false
 var countdown := 0.0
 var start_boost := false
 var gas_last := false
@@ -168,8 +171,8 @@ func configure_instance(args: PackedStringArray):
 
 
 func get_track(index: int, rev := false):
-	var slot := index + (3 if rev else 0)
-	if not tracks[slot]:
+	var slot := Vector2i(index, int(rev))
+	if not tracks.has(slot):
 		tracks[slot] = Circuit.new(index, rev)
 	return tracks[slot]
 
@@ -210,6 +213,8 @@ func preview():
 
 
 func open(next: String):
+	if ceremony:
+		end_ceremony()
 	page = next
 	hud.focus_until = 0
 	nick_field.visible = page == "onboard"
@@ -416,7 +421,7 @@ func adjust(row: String, dir: int):
 			refresh()
 			preview()
 		"赛道":
-			cfg.route = posmod(cfg.route + dir, 3)
+			cfg.route = posmod(cfg.route + dir, Circuit.NAMES.size())
 			preview()
 		"比赛圈数":
 			cfg.laps = 1 + posmod(cfg.laps - 1 + dir, 5)
@@ -470,7 +475,16 @@ func adjust(row: String, dir: int):
 	profile.save()
 
 
+func end_ceremony():
+	ceremony.dismiss()
+	ceremony.free()
+	ceremony = null
+	camera.fov = 58
+
+
 func start():
+	if ceremony:
+		end_ceremony()
 	if page == "practice" or (race and race.mode == Session.PRACTICE):
 		load_course(practice_route)
 		race = Session.new(world.track, Session.PRACTICE, 1, 0, 1, cfg.model, cfg.tune)
@@ -522,6 +536,7 @@ func start():
 	world.sync(race, false, ghost, 0)
 	cam_angle = race.drivers[0].car.travel
 	countdown = 0.0 if race.mode == Session.PRACTICE else 3.0
+	intro = not course and countdown > 0
 	watch = 0
 	flash_time = 0
 	start_boost = false
@@ -699,6 +714,13 @@ func _notification(what):
 
 
 func _input(e):
+	if ceremony or (page == "drive" and intro and countdown > 1.3 and not online.client):
+		if (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ENTER, KEY_SPACE, KEY_ESCAPE]) or (e is InputEventJoypadButton and e.pressed and e.button_index in [JOY_BUTTON_A, JOY_BUTTON_B]) or (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT):
+			if ceremony:
+				end_ceremony()
+			else:
+				intro = false
+			return
 	if nick_field.has_focus() and e is InputEventKey:
 		if e.pressed and e.keycode in [KEY_ESCAPE, KEY_DOWN, KEY_UP]:
 			nick_field.release_focus()
@@ -938,6 +960,11 @@ func _physics_process(dt):
 	if race.done:
 		profile.record(race)
 		open("result")
+		if race.mode != Session.TRIAL:
+			ceremony = Ceremony.new()
+			ceremony.build(self)
+			if not ceremony.places:
+				end_ceremony()
 		sound.beep(1280, 0.38)
 	elif race.drivers[watch].finish:
 		next_camera(1)
@@ -945,8 +972,15 @@ func _physics_process(dt):
 
 func _process(dt):
 	notice_time -= dt
-	if not race:
+	if ceremony:
+		ceremony.frame(camera, dt)
+		sound.update(0, false, false)
+		if ceremony.elapsed >= Ceremony.DURATION:
+			end_ceremony()
+	elif not race:
 		orbit += dt
+		if page == "garage":
+			world.karts[0].pose(0, 0, 0, 0, false, dt)
 		var angle := orbit * 0.44 if page == "garage" else 2.28 + sin(orbit * 0.52) * 0.32
 		camera.fov = 48
 		var center := Vector3(0, 0.46, 9)
@@ -995,6 +1029,11 @@ func _process(dt):
 		camera.fov = lerpf(
 			camera.fov, 58 + speed_ratio * 6 + (6 if cfg.fx and (m.nitro or m.mini) else 0), 1 - exp(-dt * 6)
 		)
+		if intro and countdown > 1.3 and not online.client and page == "drive":
+			var t := smoothstep(1.3, 3.0, countdown)
+			var side := ahead.cross(Vector3.UP).normalized()
+			camera.position += (side * 7.8 + Vector3.UP * 3.5 + ahead * 5.6) * t
+			camera.look_at(center + ahead * (5.85 - 6.0 * t) + Vector3.UP * 0.5)
 		sound.update(speed_ratio, m.drift != 0, active)
 	hud.queue_redraw()
 

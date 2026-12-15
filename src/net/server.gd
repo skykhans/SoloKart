@@ -4,7 +4,7 @@ const Room = preload("res://src/net/room.gd")
 const Circuit = preload("res://src/track/circuit.gd")
 var digest := simulation_digest()
 var league: League
-var tracks := [null, null, null]
+var tracks := {}
 var pending := {}
 var ids := {}
 var online := {}
@@ -201,7 +201,7 @@ func begin_for(id: String, room: Room):
 func launch(room: Room):
 	revoke(room)
 	serial += 1
-	if not tracks[room.route]:
+	if not tracks.has(room.route):
 		tracks[room.route] = Circuit.new(room.route)
 	room.outfits = room.users.map(func(id): return outfits.get(id, Vector4i.ZERO))
 	room.begin(tracks[room.route], serial)
@@ -372,7 +372,7 @@ func receive(client: int, msg: Array):
 		elif id == room.owner:
 			match action:
 				"route":
-					room.route = (room.route + 1) % tracks.size()
+					room.route = (room.route + 1) % Circuit.NAMES.size()
 				"mode":
 					room.mode = (room.mode + 1) % 4
 				"laps":
@@ -433,7 +433,7 @@ func receive(client: int, msg: Array):
 			if q.size() < MATCH_SIZE[index]:
 				lobby(id)
 				return
-			room = create_room(randi_range(0, tracks.size() - 1), index == RANKED)
+			room = create_room(randi_range(0, Circuit.NAMES.size() - 1), index == RANKED)
 			room.matched = true
 			room.mode = 0 if room.ranked else index
 			for driver in q:
@@ -443,7 +443,7 @@ func receive(client: int, msg: Array):
 		"standings":
 			if msg.size() != 4 or not (msg[1] is int and msg[2] is int and msg[3] is int):
 				return
-			if msg[1] < -1 or msg[1] >= tracks.size() or msg[2] < 0 or msg[2] > league.history.size():
+			if msg[1] < -1 or msg[1] >= Circuit.NAMES.size() or msg[2] < 0 or msg[2] > league.history.size():
 				return
 			send(client, ["standings", league.standings(id, msg[1], msg[2], msg[3])])
 		"refresh":

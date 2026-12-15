@@ -17,7 +17,7 @@ func run():
 	var counts := {}
 	var times := PackedInt64Array()
 	for i in 12:
-		game.cfg.route = i % 3
+		game.cfg.route = i % game.Circuit.NAMES.size()
 		game.cfg.mode = 1
 		game.start()
 		game.race.rng.seed = 47
@@ -36,9 +36,9 @@ func run():
 		await process_frame
 		assert(game.world.karts.size() == 1 and game.world.crates.is_empty())
 		var nodes := get_node_count()
-		if counts.has(i % 3):
-			assert(counts[i % 3] == nodes)
-		counts[i % 3] = nodes
+		if counts.has(i % game.Circuit.NAMES.size()):
+			assert(counts[i % game.Circuit.NAMES.size()] == nodes)
+		counts[i % game.Circuit.NAMES.size()] = nodes
 	times.sort()
 	print(
 		"CPU physics x2 + scene sync, us median=",

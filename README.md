@@ -1,8 +1,8 @@
 # SoloKart
 
-Godot 4.7.2 · GDScript · Windows x64 · 1.3.0-rc1 离线与局域网候选版
+Godot 4.7.2 · GDScript · Windows x64 · 1.5.0-rc1 离线与局域网候选版
 
-运行 `dist/windows/SoloKart.exe`，按 Enter 快速开赛。分发使用 `dist/SoloKart-1.3.0-rc1-win64.zip`，包含程序、[游玩说明](docs/游玩说明.txt)和第三方许可。项目从源代码检出时需要先执行发布脚本生成 `dist`。
+运行 `dist/windows/SoloKart.exe`，按 Enter 快速开赛。分发使用 `dist/SoloKart-1.5.0-rc1-win64.zip`，包含程序、[游玩说明](docs/游玩说明.txt)和第三方许可。项目从源代码检出时需要先执行发布脚本生成 `dist`。
 
 ## 项目结构
 
@@ -38,6 +38,6 @@ Godot 4.7.2 · GDScript · Windows x64 · 1.3.0-rc1 离线与局域网候选版
 ./tools/release.ps1
 ```
 
-发布过程以 `--headless` 运行 `tests/controls.gd`、`tests/latency.gd`、`tests/physics.gd`、`tests/flow.gd`、`tests/academy.gd`、`tests/visual.gd`、`tests/online.gd`、`tests/lobby.gd`、`tests/performance.gd`、`tests/grid.gd`、许可生成、Release 导出和 EXE 启动检查。流程测试使用 `.godot` 下的独立临时档案。矩阵测试采用固定随机种子，3 条赛道 × 4 种对战规则 × 3 档 AI，各跑三圈。用 `python tools/render_windows.py <Godot图形版路径>` 在隔离桌面静音截图并采样 240 帧，追加 `--soak` 可进行 30 分钟轮换赛道测试。声音和实体手柄需实机验收。
+发布过程以 `--headless` 运行 `tests/controls.gd`、`tests/latency.gd`、`tests/physics.gd`、`tests/flow.gd`、`tests/academy.gd`、`tests/visual.gd`、`tests/online.gd`、`tests/lobby.gd`、`tests/performance.gd`、`tests/grid.gd`、许可生成、Release 导出和 EXE 启动检查。流程测试使用 `.godot` 下的独立临时档案。矩阵测试采用固定随机种子，6 条赛道 × 4 种对战规则 × 3 档 AI，各跑三圈。用 `python tools/render_windows.py <Godot图形版路径>` 在隔离桌面静音截图并采样 240 帧，追加 `--soak` 可进行 30 分钟轮换赛道测试。声音和实体手柄需实机验收。
 
 玩家存档位于 `%APPDATA%\Godot\app_userdata\SoloKart`。没有新档案时读取原型的调校、静音和风车谷三圈最佳时间，下一次保存写入新目录。
