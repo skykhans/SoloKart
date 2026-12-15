@@ -33,11 +33,16 @@ func _initialize():
 		return
 	splash.convert(Image.FORMAT_RGBA8)
 	splash.resize(1920, 1080, Image.INTERPOLATE_LANCZOS)
-	var logo := Image.new()
-	var err := logo.load_svg_from_string(FileAccess.get_file_as_string(base + "logo.svg"), 0.82)
-	if err:
+	var icon := Image.load_from_file("res://tools/sword.png")
+	if not icon:
 		quit(1)
 		return
+	icon.resize(256, 256, Image.INTERPOLATE_LANCZOS)
+	var logo := Image.load_from_file(base + "logo.png")
+	if not logo or icon.save_png(base + "icon.png"):
+		quit(1)
+		return
+	logo.resize(1024, roundi(1024.0 * logo.get_height() / logo.get_width()), Image.INTERPOLATE_LANCZOS)
 	var pad := 16
 	var padded := Image.create(logo.get_width() + pad * 2, logo.get_height() + pad * 2, false, Image.FORMAT_RGBA8)
 	padded.blit_rect(logo, Rect2i(Vector2i.ZERO, logo.get_size()), Vector2i(pad, pad))
@@ -47,11 +52,6 @@ func _initialize():
 	splash.blend_rect(logo, Rect2i(Vector2i.ZERO, logo.get_size()), dst)
 	splash.convert(Image.FORMAT_RGB8)
 	if splash.save_png(base + "splash.png"):
-		quit(1)
-		return
-	var icon := Image.new()
-	err = icon.load_svg_from_string(FileAccess.get_file_as_string(base + "icon.svg"), 2.0)
-	if err:
 		quit(1)
 		return
 	var sizes := [16, 24, 32, 48, 64, 128, 256]

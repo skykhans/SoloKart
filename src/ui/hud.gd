@@ -7,8 +7,8 @@ const RELIC_IDS := [
 const HOME = preload("res://assets/ui/home.png")
 const CLOUD_PANEL = preload("res://assets/ui/cloud_panel.png")
 const SEALS = preload("res://assets/ui/seals.png")
-const CREST = preload("res://assets/branding/icon.svg")
-const LOGO = preload("res://assets/branding/logo.svg")
+const CREST = preload("res://assets/branding/icon.png")
+const LOGO = preload("res://assets/branding/logo.png")
 const SYMBOL := {
 	"快速开赛": 0,
 	"联机大厅": 1,
@@ -309,8 +309,8 @@ func progress_bar(x: float, y: float, w: float, h: float, ratio: float, fill := 
 
 
 func panel_header(x: float, top: float, w: float, heading: String, badge := ""):
-	draw_texture_rect(CREST, Rect2(x + 24, top + 20, 34, 34), false)
-	text(x + 68, top + 49, heading, 32, INK, false, 0, title_font)
+	draw_texture_rect(CREST, Rect2(x + 22, top + 14, 44, 44), false)
+	text(x + 76, top + 49, heading, 32, INK, false, 0, title_font)
 	if badge:
 		var bw := font.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20
 		pill(x + w - 24 - bw, top + 24, bw, 26, badge, AMBER, SLOT, 13)
@@ -740,8 +740,7 @@ func menus():
 		var extent := Vector2(1280, 720) * maxf(area.size.x / 1280, area.size.y / 720)
 		draw_texture_rect(HOME, Rect2(area.get_center() - extent * 0.5, extent), false)
 		frame(32, 36, 332, 540)
-		draw_texture_rect(LOGO, Rect2(48, 52, 300, 62), false)
-		divider(54, 342, 126)
+		draw_texture_rect(LOGO, Rect2(48, 38, 300, 100), false)
 	else:
 		frame(x, top, 472, height)
 		var heading: String = "联机中 · 计时继续" if page == "pause" and g.online.client else TITLES[page]

@@ -420,7 +420,7 @@ func build_shell(model: int, paint: String):
 	part(seat, Vector3(0.49, 0.06, 0.49), GOLD, "wheel", Vector3(-slope, 0, 0), chassis)
 	part(seat + normal * 0.033, Vector3(0.44, 0.018, 0.44), DARK, "wheel", Vector3(-slope, 0, 0), chassis)
 	var crest := Sprite3D.new()
-	crest.texture = preload("res://assets/branding/icon.svg")
+	crest.texture = preload("res://assets/branding/icon.png")
 	crest.pixel_size = 0.0015
 	crest.position = seat + normal * 0.046
 	crest.rotation.x = -PI / 2 - slope

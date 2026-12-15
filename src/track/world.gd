@@ -231,8 +231,8 @@ func build_road():
 	gate(Vector3.ZERO, Vector3.ZERO, 0)
 	flush_scenery()
 	var title := Sprite3D.new()
-	title.texture = preload("res://assets/branding/logo.svg")
-	title.pixel_size = 0.0086
+	title.texture = preload("res://assets/branding/logo.png")
+	title.pixel_size = 10.7 / title.texture.get_width()
 	title.position = Vector3(0, 7, 0.55)
 	add_child(title)
 
