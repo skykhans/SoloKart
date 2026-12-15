@@ -253,8 +253,9 @@ func box(x, y, w, h, color = CLOUD, radius := 8, border := RULE):
 		var style := StyleBoxFlat.new()
 		style.bg_color = color
 		style.set_corner_radius_all(radius)
-		style.set_border_width_all(1)
-		style.border_color = border
+		if border.a > 0:
+			style.set_border_width_all(1)
+			style.border_color = border
 		if color == CLOUD:
 			style.shadow_color = Color("15395e40")
 			style.shadow_size = 6
@@ -271,9 +272,8 @@ func _diamond(center: Vector2, r: float, color: Color):
 
 
 func frame(x: float, y: float, w: float, h: float):
-	var decorated := w >= 300 and h >= 100
-	box(x, y, w, h, CLOUD, 12, GOLD if decorated else EDGE)
-	if decorated:
+	box(x, y, w, h, CLOUD, 12, Color.TRANSPARENT)
+	if w >= 300 and h >= 100:
 		var area := Rect2(x + 5, y + 5, w - 10, h - 10)
 		var source := Rect2(Vector2.ZERO, CLOUD_PANEL.get_size())
 		source.size.y *= clampf(area.size.y / area.size.x, 0.4, 1.0)
