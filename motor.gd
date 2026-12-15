@@ -1,0 +1,111 @@
+extends RefCounted
+
+const DEFAULTS := [1.0,1.0,1.0,1.0,1.0]
+const LABELS := ["普通转向", "漂移转向", "车尾滑角", "反打回正", "集气速度"]
+var tune := DEFAULTS.duplicate()
+var pos := Vector2.ZERO
+var travel := 0.0
+var slip := 0.0
+var steer := 0.0
+var speed := 0.0
+var drift := 0
+var drift_age := 0.0
+var counter_time := 0.0
+var charge := 0.0
+var tanks := 0
+var mini_window := 0.0
+var mini := 0.0
+var nitro := 0.0
+var wall := 0.0
+var distance := 0.0
+var throttle_last := false
+var shift_used := false
+var nitro_last := false
+
+func recover(track):
+	pos = track.sample_at(distance)
+	travel = Vector2.UP.angle_to(track.tangent(distance))
+	speed = 0
+	steer = 0
+	wall = 0
+	cancel_slide()
+
+func cancel_slide():
+	drift = 0
+	slip = 0
+	mini_window = 0
+	mini = 0
+	nitro = 0
+
+func forward() -> Vector2:
+	return Vector2.UP.rotated(travel)
+
+func tick(dt: float, track, turn: int, gas: bool, brake: bool, shift: bool, boost: bool):
+	wall = maxf(0,wall-dt)
+	mini_window = maxf(0,mini_window-dt)
+	mini = maxf(0,mini-dt)
+	nitro = maxf(0,nitro-dt)
+	steer = move_toward(steer,turn,dt*(10 if turn else 15))
+	if boost and not nitro_last and tanks > 0 and nitro == 0 and speed >= 0:
+		tanks -= 1
+		nitro = 2.45
+	if not shift: shift_used = false
+	if drift == 0 and shift and not shift_used and turn and speed > 13 and wall == 0:
+		shift_used = true
+		drift = turn
+		drift_age = 0
+		counter_time = 0
+		mini_window = 0
+	if drift:
+		drift_age += dt
+		counter_time = counter_time+dt if turn == -drift else 0.0
+		if speed < 10 or counter_time*tune[3] >= 0.105 or (not shift and drift_age >= 0.24):
+			if speed > 12 and drift_age >= 0.23:
+				mini_window = 0.62
+			drift = 0
+	if mini_window > 0 and gas and not throttle_last:
+		mini = 0.56
+		mini_window = 0
+	throttle_last = gas
+	nitro_last = boost
+	# Travel heading controls the racing line. The chassis yaws into the slide.
+	if drift:
+		var grip := 1.0 if turn == drift else (0.65 if turn == 0 else 0.18)
+		travel += dt*drift*grip*(0.75+0.25*absf(slip)/0.59)*tune[1]*clampf(66.0/maxf(speed,27),1.38,2.22)
+		slip = move_toward(slip,drift*0.59*tune[2]*grip,dt*3.8)
+		if tanks < 2:
+			charge += dt*minf(1.0,absf(slip)*2.2)*minf(speed/35,1.0)*0.95*tune[4]
+			if charge >= 1:
+				tanks += 1
+				charge = 0 if tanks == 2 else charge-1
+	else:
+		slip = move_toward(slip,0,dt*3.25*tune[3])
+		var rate := lerpf(1.72,0.91,clampf(absf(speed)/47,0,1))
+		travel += dt*rate*steer*clampf(speed/10,-1,1)*tune[0]
+	var top := 63.0 if nitro else (54.0 if mini else 45.0)
+	var acceleration := 39.0 if nitro or mini else lerpf(19,5,clampf(speed/45,0,1))
+	if brake:
+		speed = move_toward(speed,-10,dt*(30 if speed > 0 else 7))
+	elif gas or nitro or mini:
+		speed = move_toward(speed,top,dt*(acceleration if speed < top else 10.0))
+	else:
+		speed = move_toward(speed,0,dt*6.5)
+	if drift:
+		speed = move_toward(speed,0,dt*(8.5+absf(slip)*4))
+	pos += forward()*speed*dt
+	distance = track.project(pos,distance)
+	var center: Vector2 = track.sample_at(distance)
+	var delta := pos-center
+	var limit: float = track.WIDTH-1.16
+	if delta.length() > limit:
+		var normal := delta.normalized()
+		pos = center+normal*limit
+		if normal.dot(forward())*speed > 0:
+			var hit := absf(normal.dot(forward()))
+			if wall == 0:
+				speed *= 0.95-0.68*hit
+				wall = 0.18
+			var along: Vector2 = track.tangent(distance)
+			if along.dot(forward()) < 0: along = -along
+			travel = Vector2.UP.angle_to(along-normal*signf(speed)*0.13)
+			cancel_slide()
