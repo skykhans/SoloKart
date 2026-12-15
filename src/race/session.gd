@@ -1,0 +1,375 @@
+extends RefCounted
+
+const Motor = preload("res://src/kart/motor.gd")
+const MODES := ["个人竞速", "个人道具", "组队竞速", "组队道具", "计时赛", "巡回杯"]
+const TRIAL := 4
+const CUP := 5
+const NAMES := ["你", "阿澈", "栗子", "青柠", "流星", "小麦", "千夏", "白夜"]
+const COLORS := ["f33236", "2274ff", "ff8a12", "24c190", "c143ee", "ff66a7", "ffe61e", "30415a"]
+const SCORE := [10, 8, 6, 5, 4, 3, 2, 1]
+const ITEMS := ["涡轮包", "护盾", "黏胶带", "牵引环", "泡泡云", "扰流圈"]
+const HELP := ["立即加速", "抵挡一次干扰", "在身后布置减速带", "追赶前方对手", "让前车减速", "干扰附近对手"]
+
+
+class Driver:
+	var id: int
+	var car := Motor.new()
+	var laps := []
+	var finish := 0.0
+	var fastest := INF
+	var lane := 0.0
+	var protection := 0.0
+	var slow := 0.0
+	var shield := 0.0
+	var alert := 0.0
+	var unstable := 0.0
+	var stuck := 0.0
+	var decision := 0.0
+	var turn := 0.0
+	var drift := false
+	var inventory := []
+	var item_delay := 0.0
+	var gates := 0
+	var splits := []
+	var safe := 0.0
+	var tow := -1
+	var pickup := 0.0
+
+	func recover(course):
+		car.recover(course)
+		safe = 1.6
+		slow = 0
+		unstable = 0
+		alert = 0
+		shield = 0
+		tow = -1
+		stuck = 0
+
+	func hit(duration: float, slide := false):
+		if protection > 0 or safe > 0:
+			return
+		if shield > 0:
+			shield = 0
+		else:
+			if slide:
+				unstable = duration
+			else:
+				slow = duration
+				car.speed *= 0.57
+		protection = duration + 1.3
+
+
+var track
+var mode: int
+var goal: int
+var level: int
+var teams: bool
+var items: bool
+var drivers: Array[Driver] = []
+var order: Array[Driver] = []
+var elapsed := 0.0
+var deadline := INF
+var done := false
+var boxes := []
+var traps := {}
+var trap_id := 0
+var rng := RandomNumberGenerator.new()
+var message := ""
+var message_time := 0.0
+var samples := PackedVector3Array()
+var tick_number := 0
+var drift_count := 0
+var minis := 0
+var uses := 0
+
+
+func _init(course, rule: int, laps: int, difficulty: int, count: int, model: int, tune: Array):
+	track = course
+	mode = rule
+	goal = laps
+	level = difficulty
+	teams = mode in [2, 3]
+	items = mode in [1, 3]
+	if mode == TRIAL:
+		count = 1
+	else:
+		deadline = 90.0 * goal + 60
+	for i in count:
+		var d := Driver.new()
+		d.id = i
+		d.car.model = model if i == 0 else i % 3
+		if i == 0:
+			d.car.tune = tune
+		d.lane = 0 if count == 1 else (-3.0 if i % 2 == 0 else 3.0)
+		d.car.distance = -13 - floori(i / 2.0) * 6.0 - i % 2 * 1.5
+		d.car.recover(track)
+		d.car.pos = track.sample_at(d.car.distance, d.lane)
+		drivers.append(d)
+	order = drivers.duplicate()
+	if items:
+		for i in 9:
+			for lane in [-4, 0, 4]:
+				boxes.append({"pos": track.sample_at((i + 0.6) * track.length_m / 9, lane), "timer": 0.0})
+
+
+func speak(msg: String):
+	message = msg
+	message_time = 1.25
+
+
+func enemy(a: Driver, b: Driver) -> bool:
+	return b != a and b.finish == 0 and (not teams or a.id % 2 != b.id % 2)
+
+
+func ahead(d: Driver) -> Driver:
+	var nearest: Driver
+	var gap := 120.0
+	for other in drivers:
+		if not enemy(d, other):
+			continue
+		var diff: float = other.car.distance - d.car.distance
+		if diff > 0 and diff < gap:
+			nearest = other
+			gap = diff
+	return nearest
+
+
+func use_item(d: Driver):
+	if d.inventory.is_empty() or d.item_delay > 0 or d.finish > 0:
+		return
+	var item: int = d.inventory[0]
+	var target := ahead(d)
+	if item in [3, 4] and not target:
+		if d.id == 0:
+			speak("前方 120 米内没有对手")
+		return
+	match item:
+		0:
+			d.car.nitro = 2.2
+		1:
+			d.shield = 6.0
+		2:
+			trap_id += 1
+			traps[trap_id] = {"pos": d.car.pos - d.car.forward() * 2.2, "owner": d, "until": elapsed + 10}
+		3:
+			d.tow = target.id
+			d.car.nitro = 2.8
+		4:
+			target.alert = 0.78
+		5:
+			var hit := false
+			for other in drivers:
+				if enemy(d, other) and d.car.pos.distance_to(other.car.pos) < 24:
+					other.hit(1.6, true)
+					hit = true
+			if not hit:
+				if d.id == 0:
+					speak("附近 24 米内没有对手")
+				return
+	if d.id == 0:
+		speak(ITEMS[item] + "  ·  " + HELP[item])
+		uses += 1
+	d.inventory.pop_front()
+	d.item_delay = 0.5
+
+
+func update_items(dt: float):
+	for box in boxes:
+		box.timer -= dt
+		if box.timer > 0:
+			continue
+		for d in drivers:
+			if d.finish or d.inventory.size() == 2 or d.pickup > 0:
+				continue
+			if d.car.pos.distance_squared_to(box.pos) > 4.84:
+				continue
+			var pool: Array = [1, 2, 2, 5, 0] if order[0] == d else [0, 1, 2, 3, 4, 5]
+			if order.find(d) >= drivers.size() / 2.0:
+				pool = [0, 0, 1, 3, 3, 4, 5]
+			d.inventory.append(pool[rng.randi_range(0, pool.size() - 1)])
+			d.pickup = 0.5
+			box.timer = 3.0
+			if d.id == 0:
+				speak("获得  " + ITEMS[d.inventory.back()])
+			break
+	for id in traps.keys():
+		var trap = traps[id]
+		if elapsed >= trap.until:
+			traps.erase(id)
+			continue
+		for d in drivers:
+			if enemy(trap.owner, d) and d.car.pos.distance_to(trap.pos) < 2.45:
+				d.hit(1.2)
+				traps.erase(id)
+				break
+
+
+func drive_ai(d: Driver, dt: float):
+	var m = d.car
+	d.decision -= dt
+	if d.decision <= 0:
+		d.decision = [0.105, 0.068, 0.038][level]
+		var lane := sin(d.id * 4.6 + elapsed * 0.42) * 3.6
+		if items and d.inventory.size() < 2:
+			lane = snappedf(lane, 4)
+		for other in drivers:
+			var gap: float = other.car.distance - m.distance
+			if other.finish or gap <= 0 or gap > 15:
+				continue
+			var side := m.forward().cross(other.car.pos - m.pos)
+			if absf(side) < 2.7:
+				lane = clampf(d.lane + (-3.3 if side >= 0 else 3.3), -5, 5)
+		d.lane = move_toward(d.lane, lane, d.decision * 5.0)
+		var target: Vector2 = track.sample_at(m.distance + maxf(9, m.speed * 0.43), d.lane) - m.pos
+		var error := m.forward().angle_to(target)
+		d.turn = signf(error) if absf(error) > 0.019 else 0.0
+		d.drift = (
+			(absf(error) > 0.21 or (d.drift and absf(error) > 0.07))
+			and m.speed > 25
+			and (level > 0 or absf(error) > 0.34)
+		)
+		if items and d.inventory.size() and d.item_delay <= 0:
+			if d.inventory[0] in [3, 4] and not ahead(d) and d.inventory.size() == 2:
+				d.inventory.reverse()
+			if d.inventory[0] != 0 or absf(error) < 0.19:
+				use_item(d)
+	var limit: float = [34.5, 40.5, 46.0][level] - d.id * 0.31
+	var gas: bool = m.speed < limit and (m.mini_window == 0 or not m.throttle_last)
+	if elapsed < d.id * 0.065:
+		gas = false
+	m.tick(
+		dt,
+		track,
+		d.turn * (0.58 if d.unstable > 0 else 1.0),
+		gas,
+		false,
+		d.drift,
+		level > 0 and m.tanks > 0 and not d.drift and absf(d.turn) < 0.5
+	)
+	d.stuck = d.stuck + dt if m.speed < 4 or m.forward().dot(track.tangent(m.distance)) < 0 else 0.0
+	if d.stuck > 1.65:
+		d.recover(track)
+
+
+func separate(a: Driver, b: Driver):
+	if a.safe > 0 or b.safe > 0 or a.finish or b.finish:
+		return
+	var diff := b.car.pos - a.car.pos
+	if diff.length_squared() > 7.84:
+		return
+	var normal := diff.normalized() if diff.length_squared() > 0.0001 else Vector2.RIGHT
+	var dist := 2.32 + 0.47 * absf(normal.dot(a.car.forward())) - diff.length()
+	if dist <= 0:
+		return
+	var impulse := maxf(0, (a.car.forward() * a.car.speed - b.car.forward() * b.car.speed).dot(normal)) * 0.48
+	for d in [a, b]:
+		var n := normal if d == b else -normal
+		d.car.speed += impulse * n.dot(d.car.forward())
+		var center: Vector2 = track.sample_at(d.car.distance)
+		d.car.pos = center + (d.car.pos + n * dist * 0.51 - center).limit_length(track.WIDTH - 1.16)
+
+
+func progress(d: Driver, previous: float, dt: float):
+	# Continuous projection plus four ordered timing gates per lap.
+	var gate: float = (d.gates + 1) * track.length_m / 4.0
+	if previous >= gate or d.car.distance < gate:
+		return
+	var time := elapsed - dt + dt * (gate - previous) / (d.car.distance - previous)
+	d.gates += 1
+	d.splits.append(time)
+	if d.gates % 4:
+		return
+	d.fastest = minf(d.fastest, time - (d.laps.back() if d.laps else 0.0))
+	d.laps.append(time)
+	if d.laps.size() == goal:
+		d.finish = time
+		deadline = minf(deadline, time + 20)
+
+
+func tick(dt: float, turn: float, gas: bool, brake: bool, shift: bool, nitro: bool, auto_drive := false):
+	if done:
+		return
+	elapsed += dt
+	message_time -= dt
+	if mode == TRIAL and tick_number % 6 == 0:
+		var m := drivers[0].car
+		samples.append(Vector3(m.pos.x, m.travel + m.slip, m.pos.y))
+	tick_number += 1
+	for d in drivers:
+		if d.finish:
+			continue
+		var m := d.car
+		var previous := m.distance
+		d.safe -= dt
+		d.shield -= dt
+		d.slow -= dt
+		d.unstable -= dt
+		d.protection -= dt
+		d.item_delay -= dt
+		d.pickup -= dt
+		if d.alert > 0:
+			d.alert -= dt
+			if d.alert <= 0:
+				d.hit(1.45)
+		if (
+			d.tow >= 0
+			and (
+				not m.nitro
+				or drivers[d.tow].finish
+				or drivers[d.tow].car.distance - m.distance > 120
+				or drivers[d.tow].car.distance < m.distance
+			)
+		):
+			d.tow = -1
+			m.nitro = 0
+		if d.id or auto_drive:
+			drive_ai(d, dt)
+		else:
+			var sliding := m.drift
+			var spraying := m.mini
+			m.tick(
+				dt, track, turn * (0.58 if d.unstable > 0 else 1.0), gas, brake, shift, nitro and not items
+			)
+			if not sliding and m.drift:
+				drift_count += 1
+			if not spraying and m.mini:
+				minis += 1
+		if items:
+			m.charge = 0
+			m.tanks = 0
+			if d.slow > 0:
+				m.speed = minf(m.speed, 24)
+		progress(d, previous, dt)
+	for i in drivers.size():
+		for j in range(i):
+			separate(drivers[i], drivers[j])
+	order.sort_custom(in_front)
+	if items:
+		update_items(dt)
+	done = elapsed >= deadline or order.back().finish > 0
+
+
+func in_front(a: Driver, b: Driver) -> bool:
+	if a.finish != b.finish:
+		return a.finish > 0 and (not b.finish or a.finish < b.finish)
+	if not a.finish and a.car.distance != b.car.distance:
+		return a.car.distance > b.car.distance
+	return a.id < b.id
+
+
+func scores() -> Array:
+	var result := [0, 0]
+	for i in order.size():
+		if order[i].finish:
+			result[order[i].id % 2] += SCORE[i]
+	return result
+
+
+func winner() -> int:
+	if not order[0].finish:
+		return -1
+	if mode == 2:
+		var total := scores()
+		if total[0] != total[1]:
+			return int(total[1] > total[0])
+	return order[0].id % 2 if teams else order[0].id

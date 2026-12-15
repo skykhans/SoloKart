@@ -1,0 +1,125 @@
+extends SceneTree
+
+const Main = preload("res://src/app/main.tscn")
+const Session = preload("res://src/race/session.gd")
+
+const STEP := 1.0 / 120.0
+var game
+var failed := false
+var test_path := "res://.godot/test_%d.cfg" % OS.get_process_id()
+
+
+func _initialize():
+	call_deferred("run")
+
+
+func check(ok: bool, label: String):
+	if not ok:
+		failed = true
+		push_error(label)
+
+
+func choose(label: String):
+	game.cursor = game.rows.find(label)
+	check(game.cursor >= 0, label)
+	game.activate()
+
+
+func make_game():
+	game = Main.instantiate()
+	game.profile.path = test_path
+	root.add_child(game)
+	game.set_physics_process(false)
+
+
+func finish():
+	var race = game.race
+	game.countdown = 0
+	for d in race.drivers:
+		d.car.distance = race.track.length_m * race.goal - 0.2 - d.id * 4
+		d.car.recover(race.track)
+		d.car.speed = 41
+		d.gates = 4 * race.goal - 1
+		d.laps = [31.0, 62.0]
+	race.elapsed = 93.0
+	for i in 260:
+		game._physics_process(STEP)
+		if game.page == "result":
+			break
+	check(game.page == "result" and race.done, "finish")
+	var coins = game.cfg.coins
+	game._physics_process(STEP)
+	check(coins == game.cfg.coins, "repeat reward")
+
+
+func run():
+	make_game()
+	await process_frame
+	check(game.page == "home" and game.hud.buttons.size() == 8, "home")
+	for menu in ["操作指南", "车手档案", "驾驶调校", "系统设置", "车库与涂装"]:
+		choose(menu)
+		await process_frame
+		game.back()
+	choose("赛事设置")
+	game.adjust("比赛模式", 1)
+	game.adjust("赛道", 1)
+	await process_frame
+	choose("开始比赛")
+	await process_frame
+	check(game.world.karts.size() == 8 and game.world.crates.size() == 27, "grid")
+	game.back()
+	game._physics_process(STEP)
+	check(game.countdown == 3, "paused")
+	choose("驾驶调校")
+	game.adjust("普通转向", 1)
+	check(is_equal_approx(game.race.drivers[0].car.tune[0], 1.05), "tune")
+	game.back()
+	choose("继续比赛")
+	for i in 380:
+		game._physics_process(STEP)
+	check(game.race.elapsed > 0, "start")
+	var me = game.race.drivers[0]
+	me.inventory = [1, 2]
+	game.race.use_item(me)
+	me.hit(1.5)
+	check(me.shield == 0 and me.slow <= 0, "shield")
+	finish()
+	await process_frame
+	choose("再来一局")
+	check(game.world.karts.size() == 8 and game.race.elapsed == 0, "restart")
+	game.back()
+	choose("退出本局")
+	choose("确认退赛")
+	game.cfg.mode = Session.TRIAL
+	game.start()
+	finish()
+	await process_frame
+	var ghost_path = game.profile.ghost_path()
+	game.start()
+	check(game.ghost.size() > 0 and game.world.karts.size() == 2, "ghost")
+	game.cfg.mode = Session.CUP
+	game.start()
+	for i in 3:
+		check(game.world.track.index == i, "cup track")
+		finish()
+		await process_frame
+		if i == 0:
+			game.free()
+			make_game()
+			choose("快速开赛")
+		elif i == 1:
+			choose("下一站")
+	check(game.cfg.cups == 1 and not game.cfg.cup, "cup save")
+	choose("返回大厅")
+	choose("车库与涂装")
+	for i in 4:
+		game.adjust("涂装", 1)
+	var before = game.cfg.coins
+	choose("购买并装备")
+	choose("确认购买")
+	check(game.cfg.coins == before - 120 and game.cfg.paint == 4, "purchase")
+	game.free()
+	DirAccess.remove_absolute(ghost_path)
+	DirAccess.remove_absolute(test_path)
+	print("FLOW ", "FAIL" if failed else "PASS")
+	quit(int(failed))
