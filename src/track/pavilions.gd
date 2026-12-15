@@ -78,6 +78,7 @@ func build(world, track):
 			cloud_gate(world, peak, axis, yaw)
 		elif track.index == 5:
 			moon_wheel(world, peak + Vector3.UP * 6, yaw)
+		world.flush_scenery()
 	var roof := MeshInstance3D.new()
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true

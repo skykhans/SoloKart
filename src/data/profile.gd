@@ -46,7 +46,7 @@ var data := {
 	"career": 0,
 	"shadows": true,
 	"quality": 1,
-	"fps": 0,
+	"fps": 3,
 	"vsync": true,
 	"resolution": 0,
 	"bindings": Controls.DEFAULTS.duplicate(),

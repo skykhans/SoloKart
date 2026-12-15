@@ -96,3 +96,4 @@ func combine(parent: Node3D, key: String, exclude := [], finish: Material = null
 	var mesh_node := MeshInstance3D.new()
 	mesh_node.mesh = assemblies[key]
 	parent.add_child(mesh_node)
+	return mesh_node

@@ -33,6 +33,8 @@ func capture(race):
 			flags |= 2
 		if m.nitro:
 			flags |= 4
+		if m.airborne:
+			flags |= 8
 		effects.append(flags)
 	var crates := 0
 	for i in race.boxes.size():
@@ -79,6 +81,8 @@ func play(world, dt: float):
 		var flags: int = state.effects[j]
 		kart.shield.visible = bool(flags & 1)
 		kart.fire.visible = bool(flags & 2)
+		if kart.contact:
+			kart.contact.visible = not (flags & 8)
 		kart.pose(m.y, m.z, m.w, 0.0, bool(flags & 4), 0.0 if paused else dt)
 	if world.karts.size() > a.poses.size():
 		world.karts.back().visible = false

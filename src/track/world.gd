@@ -12,6 +12,20 @@ var karts := []
 var crates := []
 var spills := {}
 var sun := DirectionalLight3D.new()
+var shadow_quality := -1
+var scenery := StandardMaterial3D.new()
+
+
+func set_shadows(quality: int):
+	if quality == shadow_quality:
+		return
+	shadow_quality = quality
+	sun.shadow_enabled = quality > 0
+	if sun.shadow_enabled:
+		sun.directional_shadow_max_distance = 56 if quality == 2 else 36
+		RenderingServer.directional_shadow_atlas_set_size(4096 if quality == 2 else 2048, true)
+	for kart in karts:
+		kart.set_shadows(quality)
 
 
 func build(course):
@@ -39,10 +53,12 @@ func build(course):
 	add_child(world)
 	sun.rotation_degrees = Vector3(-48, -38, 0)
 	sun.light_energy = [0.39, 0.37, 0.24, 0.35, 0.43, 0.28][track.index]
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 56
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(sun)
+	scenery.vertex_color_use_as_albedo = true
+	scenery.vertex_color_is_srgb = true
+	scenery.roughness = 0.78
+	scenery.metallic_specular = 0.08
 	build_road()
 	build_landmarks()
 	var trails := MultiMeshInstance3D.new()
@@ -54,11 +70,9 @@ func build(course):
 	trails.material_override = material("303346")
 	trails.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trails)
-	var scenery := StandardMaterial3D.new()
-	scenery.vertex_color_use_as_albedo = true
-	scenery.vertex_color_is_srgb = true
-	scenery.roughness = 0.78
-	scenery.metallic_specular = 0.08
+
+
+func flush_scenery(cast_shadows := true):
 	for key in batches:
 		var obj := MultiMeshInstance3D.new()
 		var data := MultiMesh.new()
@@ -70,7 +84,7 @@ func build(course):
 			data.set_instance_transform(i, batches[key][i][0])
 			data.set_instance_color(i, batches[key][i][1])
 		obj.multimesh = data
-		if key in ["ball", "cone"]:
+		if not cast_shadows or key in ["ball", "cone", "shell"]:
 			obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		obj.material_override = scenery
 		add_child(obj)
@@ -92,7 +106,10 @@ func build_road():
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_normal(Vector3.UP)
+	var chunk_steps := roundi(80.0 / track.step)
 	for i in track.points.size():
+		if i > 0 and i % chunk_steps == 0:
+			flush_scenery(false)
 		var s: float = i * track.step
 		var mid: float = s + track.step / 2
 		var y: float = track.height(mid)
@@ -184,8 +201,10 @@ func build_road():
 							v3(pt, y + 1.75 + h * 0.35) + seg_basis * Vector3(-side * 0.15, 0, z)
 						)
 						part(loc, Vector3(0.09, 1, 0.32), GOLD, "box", rot + Vector3(-0.68 * h, 0, 0))
+	flush_scenery(false)
 	var road := MeshInstance3D.new()
 	road.mesh = st.commit()
+	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if not aggregate:
 		var noise := RandomNumberGenerator.new()
 		noise.seed = 8873
@@ -210,6 +229,7 @@ func build_road():
 				DARK if (x + z) % 2 else WHITE
 			)
 	gate(Vector3.ZERO, Vector3.ZERO, 0)
+	flush_scenery()
 	var title := Sprite3D.new()
 	title.texture = preload("res://assets/branding/logo.svg")
 	title.pixel_size = 0.0086
@@ -271,6 +291,7 @@ func gate(center: Vector3, rot: Vector3, sector: int):
 
 func build_car(paint: String, model: int, helmet: int, label: String, ghost := false, driver := 0):
 	var kart := KartView.new(paint, model, helmet, label, ghost, driver)
+	kart.set_shadows(shadow_quality)
 	add_child(kart)
 	karts.append(kart)
 
@@ -406,3 +427,4 @@ func build_landmarks():
 		var rot := Vector3(0, -Vector2.UP.angle_to(track.tangent(s)), 0)
 		var center := v3(track.sample_at(s), track.height(s))
 		gate(center, rot, sector)
+		flush_scenery()

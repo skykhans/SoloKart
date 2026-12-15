@@ -54,10 +54,11 @@ func run():
 	choose("系统设置")
 	choose("画面设置")
 	await process_frame
+	assert(game.value("帧率上限") == "120" and Engine.max_fps == 60)
 	choose("画质")
 	assert(root.msaa_3d == Viewport.MSAA_4X)
 	choose("帧率上限")
-	assert(Engine.max_fps == 60)
+	assert(game.value("帧率上限") == "144" and Engine.max_fps == 60)
 	assert(game.hud.buttons.back().end.y < 666)
 	choose("显示辅助")
 	assert(game.page == "display")
@@ -96,6 +97,13 @@ func run():
 	assert(game.cfg.sensitivity == 11 and game.cfg.bindings[0] == KEY_I)
 	assert(game.Academy.new(0).hint(game.controls).contains(" I，"))
 	choose("快速开赛")
+	assert(Engine.max_fps == 144)
+	game._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(game.page == "pause" and Engine.max_fps == 15)
+	game._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	assert(Engine.max_fps == 60)
+	game.back()
+	assert(Engine.max_fps == 144)
 	game.countdown = 0
 	key(KEY_UP)
 	assert(not Input.is_action_pressed("gas"))
@@ -121,7 +129,9 @@ func run():
 	joy(JOY_BUTTON_START, true)
 	assert(game.page == "pause")
 	game.cfg.mode = 1
+	game.cfg.fps = 0
 	game.start()
+	assert(Engine.max_fps == 0)
 	game.countdown = 0
 	var me = game.race.drivers[0]
 	me.inventory = [1]

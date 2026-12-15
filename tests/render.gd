@@ -40,6 +40,8 @@ func run():
 	await capture("garage")
 	game.orbit = 5.7
 	await capture("front")
+	game.open("setup")
+	await capture("setup")
 	game.open("settings")
 	await capture("settings")
 	game.open("video")
@@ -54,7 +56,7 @@ func run():
 			assert(root.size == size)
 			var screen := root.get_texture().get_image()
 			var panel := screen.get_pixel(size.x / 2, size.y / 2)
-			assert(panel.g > panel.r and panel.r < 0.25, "Missing jade menu panel")
+			assert(panel.b > 0.9 and panel.r > 0.75 and panel.b >= panel.r, "Missing sky menu panel")
 			var rect: Rect2 = game.hud.get_global_transform() * game.hud.buttons.back()
 			assert(game.hud.get_viewport_rect().encloses(rect))
 			motion.position = rect.get_center()
@@ -144,6 +146,7 @@ func run():
 	game.watch = 7
 	game.countdown = 0
 	await capture("grid")
+	assert(not game.world.karts[game.watch].name_tag.visible)
 	assert(root.size == Vector2i(1920, 1080))
 	var soak: bool = "--soak" in OS.get_cmdline_user_args()
 	var times := PackedInt64Array()
@@ -158,6 +161,8 @@ func run():
 			rounds += 1
 			game.cfg.route = (game.cfg.route + 1) % game.Circuit.NAMES.size()
 			game.start()
+			if soak:
+				Engine.max_fps = 75
 			game.countdown = 0
 			game.watch = 7
 		if game.race.drivers[game.watch].finish:
@@ -191,6 +196,15 @@ func run():
 		" triangles ",
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 	)
+	if not soak:
+		game.cfg.route = 5
+		game.cfg.model = 0
+		game.start()
+		game.watch = 7
+		game.countdown = 0
+		for step in 24:
+			game.race.tick(1.0 / 120, 0, false, false, false, false, true)
+		await capture("start")
 	DirAccess.remove_absolute(game.profile.path)
 	game.free()
 	print("RENDER PASS")

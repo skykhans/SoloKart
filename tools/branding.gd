@@ -1,11 +1,52 @@
 extends SceneTree
 
 
+func _blur_alpha(src: Image, radius: int) -> Image:
+	var w := src.get_width()
+	var h := src.get_height()
+	var tmp := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var span := float(radius * 2 + 1)
+	for y in h:
+		for x in w:
+			var acc := 0.0
+			for dx in range(-radius, radius + 1):
+				var sx := clampi(x + dx, 0, w - 1)
+				acc += src.get_pixel(sx, y).a
+			tmp.set_pixel(x, y, Color(0.02, 0.09, 0.08, acc / span))
+	for y in h:
+		for x in w:
+			var acc := 0.0
+			for dy in range(-radius, radius + 1):
+				var sy := clampi(y + dy, 0, h - 1)
+				acc += tmp.get_pixel(x, sy).a
+			out.set_pixel(x, y, Color(0.02, 0.09, 0.08, minf(0.75, acc / span * 0.85)))
+	return out
+
+
 func _initialize():
-	var logo := Image.new()
 	var base := "res://assets/branding/"
-	var err := logo.load_svg_from_string(FileAccess.get_file_as_string(base + "logo.svg"), 0.5)
-	if err or logo.save_png(base + "splash.png"):
+	var splash := Image.new()
+	var bg_bytes := FileAccess.get_file_as_bytes("res://tools/splash_bg.jpg")
+	if bg_bytes.is_empty() or splash.load_jpg_from_buffer(bg_bytes):
+		quit(1)
+		return
+	splash.convert(Image.FORMAT_RGBA8)
+	splash.resize(1920, 1080, Image.INTERPOLATE_LANCZOS)
+	var logo := Image.new()
+	var err := logo.load_svg_from_string(FileAccess.get_file_as_string(base + "logo.svg"), 0.82)
+	if err:
+		quit(1)
+		return
+	var pad := 16
+	var padded := Image.create(logo.get_width() + pad * 2, logo.get_height() + pad * 2, false, Image.FORMAT_RGBA8)
+	padded.blit_rect(logo, Rect2i(Vector2i.ZERO, logo.get_size()), Vector2i(pad, pad))
+	var shadow := _blur_alpha(padded, 8)
+	var dst := Vector2i((splash.get_width() - logo.get_width()) / 2, int(splash.get_height() * 0.23) - logo.get_height() / 2)
+	splash.blend_rect(shadow, Rect2i(Vector2i.ZERO, shadow.get_size()), dst - Vector2i(pad, pad - 5))
+	splash.blend_rect(logo, Rect2i(Vector2i.ZERO, logo.get_size()), dst)
+	splash.convert(Image.FORMAT_RGB8)
+	if splash.save_png(base + "splash.png"):
 		quit(1)
 		return
 	var icon := Image.new()

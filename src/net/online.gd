@@ -42,10 +42,10 @@ var poll_contacts := 0.0
 
 func _ready():
 	game = get_parent()
-	field.position = Vector2(607, 186)
-	field.size = Vector2(555, 48)
+	field.position = Vector2(594, 128)
+	field.size = Vector2(624, 44)
 	field.max_length = 128
-	field.add_theme_font_size_override("font_size", 22)
+	game.hud.style_input(field, 20)
 	field.visible = false
 	field.text_submitted.connect(func(_text): field.release_focus())
 	game.hud.add_child(field)

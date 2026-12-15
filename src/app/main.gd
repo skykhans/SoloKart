@@ -60,6 +60,7 @@ var nick_field := LineEdit.new()
 const SoundType = preload("res://src/audio/race_audio.gd")
 var sound: SoundType
 var page := "home"
+var background := false
 var cursor := 0
 var rows := []
 var tune_return := "home"
@@ -112,16 +113,11 @@ func _ready():
 	add_child(sound)
 	add_child(hud)
 	add_child(online)
-	nick_field.position = Vector2(140, 177)
-	nick_field.size = Vector2(344, 34)
+	nick_field.position = Vector2(216, 134)
+	nick_field.size = Vector2(268, 34)
 	nick_field.max_length = 16
 	nick_field.placeholder_text = "输入车手昵称"
-	nick_field.add_theme_font_size_override("font_size", 19)
-	nick_field.add_theme_font_override("font", hud.font)
-	nick_field.add_theme_color_override("font_color", hud.GOLD)
-	nick_field.add_theme_color_override("caret_color", hud.CYAN)
-	nick_field.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	nick_field.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	hud.style_input(nick_field, 18)
 	nick_field.visible = false
 	nick_field.text_submitted.connect(func(_text): nick_field.release_focus())
 	hud.add_child(nick_field)
@@ -140,11 +136,16 @@ func settings():
 		if not cfg.fullscreen and get_window().size != SIZES[cfg.resolution]:
 			get_window().size = SIZES[cfg.resolution]
 			get_window().move_to_center()
-	Engine.max_fps = FPS[cfg.fps]
+	update_frame_limit()
 	update_antialiasing()
 	get_viewport().scaling_3d_scale = 0.75 if cfg.quality == 0 else 1.0
 	if world:
-		world.sun.shadow_enabled = cfg.shadows
+		world.set_shadows(cfg.quality if cfg.shadows else -1)
+
+
+func update_frame_limit():
+	var limit: int = FPS[cfg.fps] if page in ["drive", "replay"] else 60
+	Engine.max_fps = 15 if background else limit
 
 
 func update_antialiasing():
@@ -186,7 +187,7 @@ func load_course(index: int, rev := false):
 	world = Scenery.new()
 	add_child(world)
 	world.build(get_track(index, rev))
-	world.sun.shadow_enabled = cfg.shadows
+	world.set_shadows(cfg.quality if cfg.shadows else -1)
 
 
 func garage_cost() -> int:
@@ -216,6 +217,7 @@ func open(next: String):
 	if ceremony:
 		end_ceremony()
 	page = next
+	update_frame_limit()
 	hud.focus_until = 0
 	nick_field.visible = page == "onboard"
 	if page == "onboard":
@@ -709,8 +711,13 @@ func activate():
 
 
 func _notification(what):
-	if not server and what == NOTIFICATION_APPLICATION_FOCUS_OUT and page == "drive":
+	if server or what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_IN]:
+		return
+	background = what == NOTIFICATION_APPLICATION_FOCUS_OUT
+	if background and page == "drive":
 		open("pause")
+	else:
+		update_frame_limit()
 
 
 func _input(e):
@@ -1016,15 +1023,6 @@ func _process(dt):
 			var amp := 0.14 if m.wall > 0 else 0.08
 			shake = Vector3(randf_range(-amp, amp), randf_range(-amp, amp), 0)
 		camera.position = center - ahead * (7.55 + speed_ratio * 0.4) + Vector3.UP * 3.98 + shake
-		for kart in world.karts:
-			if not kart.visible or not kart.name_tag:
-				continue
-			var d2 := camera.position.distance_squared_to(kart.position)
-			if d2 > 6.76:
-				kart.name_tag.visible = true
-				kart.name_tag.pixel_size = minf(0.011, sqrt(d2) * 0.00081)
-			else:
-				kart.name_tag.visible = false
 		camera.look_at(center + ahead * 5.85 + Vector3.UP * 0.50)
 		camera.fov = lerpf(
 			camera.fov, 58 + speed_ratio * 6 + (6 if cfg.fx and (m.nitro or m.mini) else 0), 1 - exp(-dt * 6)
@@ -1035,6 +1033,14 @@ func _process(dt):
 			camera.position += (side * 7.8 + Vector3.UP * 3.5 + ahead * 5.6) * t
 			camera.look_at(center + ahead * (5.85 - 6.0 * t) + Vector3.UP * 0.5)
 		sound.update(speed_ratio, m.drift != 0, active)
+	if page in ["drive", "replay"]:
+		for kart in world.karts:
+			if not kart.visible or not kart.name_tag:
+				continue
+			var distance := camera.position.distance_to(kart.position)
+			kart.name_tag.visible = kart != world.karts[watch] and distance > 2.6 and distance < 24
+			if kart.name_tag.visible:
+				kart.name_tag.pixel_size = minf(0.006, distance * 0.0004)
 	hud.queue_redraw()
 
 

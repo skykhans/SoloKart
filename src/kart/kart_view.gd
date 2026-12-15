@@ -24,6 +24,10 @@ var last_steer := 99.0
 var last_landing := -1.0
 var name_tag: Label3D
 var sparks: GPUParticles3D
+static var contact_mesh: PlaneMesh
+var proxy: MeshInstance3D
+var contact: MeshInstance3D
+var casters: Array[Node] = []
 
 
 func _init(paint: String, model: int, helmet: int, label: String, ghost := false, driver := 0):
@@ -64,16 +68,17 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 		name_tag.text = label
 		name_tag.font = tag_font
 		name_tag.font_size = 48
-		name_tag.pixel_size = 0.011
-		name_tag.outline_size = 14
-		name_tag.position.y = 2.94
+		name_tag.pixel_size = 0.006
+		name_tag.outline_size = 9
+		name_tag.position.y = 2.65
 		name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		name_tag.visibility_range_end = 42
 		add_child(name_tag)
+	casters = find_children("*", "MeshInstance3D", true, false)
 	if ghost:
-		for node in find_children("*", "MeshInstance3D", true, false):
+		for node in casters:
 			node.transparency = 0.72
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		casters.clear()
 	shield = MeshInstance3D.new()
 	shield.mesh = mesh_for("ball")
 	shield.position.y = 1
@@ -83,6 +88,46 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 	shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shield.visible = false
 	add_child(shield)
+
+
+func set_shadows(quality: int):
+	if casters.is_empty():
+		return
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if quality == 2:
+		mode = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for node in casters:
+		node.cast_shadow = mode
+	if proxy:
+		proxy.free()
+	if contact:
+		contact.free()
+	if quality == 1:
+		if not assemblies.has("kart_shadow"):
+			part(Vector3(0, 0.45, 0), Vector3(2.2, 0.6, 3.1), DARK, "box", Vector3.ZERO, self)
+			part(Vector3(0, 1.2, 0.18), Vector3(1.1, 1.65, 1.05), DARK, "ball", Vector3.ZERO, self)
+		proxy = combine(self, "kart_shadow", [shield])
+		proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	elif quality == 0:
+		if not contact_mesh:
+			var fade := GradientTexture2D.new()
+			fade.fill = GradientTexture2D.FILL_RADIAL
+			fade.fill_from = Vector2(0.5, 0.5)
+			fade.fill_to = Vector2(1, 0.5)
+			fade.gradient = Gradient.new()
+			fade.gradient.colors = PackedColorArray([Color(0, 0, 0, 0.72), Color(0, 0, 0, 0)])
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_texture = fade
+			contact_mesh = PlaneMesh.new()
+			contact_mesh.size = Vector2(3.2, 4.6)
+			contact_mesh.material = mat
+		contact = MeshInstance3D.new()
+		contact.mesh = contact_mesh
+		contact.position.y = 0.055
+		contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(contact)
 
 
 # Cross sections are (longitudinal position, half width, roof height).
@@ -414,22 +459,10 @@ func build_wheel(side: int, axle: int, model: int):
 			axis,
 			wheel
 		)
-	# Eight trigrams around the inset hub. Read the three lines from the center outward.
-	for i in 8:
-		var angle := TAU * i / 8
-		var code: int = [7, 3, 5, 1, 0, 4, 2, 6][i]
-		for line in 3:
-			var solid := (code & (1 << line)) != 0
-			for offset in [0.0] if solid else [-0.04, 0.04]:
-				var mark := Vector3(side * 0.28, 0.193 + line * 0.039, offset).rotated(Vector3.RIGHT, angle)
-				part(
-					mark,
-					Vector3(0.018, 0.023, 0.134 if solid else 0.054),
-					GOLD,
-					"box",
-					Vector3(angle, 0, 0),
-					wheel
-				)
+	for i in 16:
+		var angle := TAU * i / 16
+		var spoke := Vector3(side * 0.28, 0.232, 0).rotated(Vector3.RIGHT, angle)
+		part(spoke, Vector3(0.018, 0.14, 0.018), GOLD, "box", Vector3(angle, 0, 0), wheel)
 
 
 func make_shape(kind: String) -> PrimitiveMesh:
@@ -515,6 +548,8 @@ func particles(origin: Vector3, impact: bool) -> GPUParticles3D:
 
 
 func drive(m, dt: float, active: bool, side: float):
+	if contact:
+		contact.visible = not m.airborne
 	var speed_fx: bool = active and (m.nitro > 0 or m.mini > 0 or m.pad > 0)
 	fire.visible = speed_fx
 	for puff in smoke:

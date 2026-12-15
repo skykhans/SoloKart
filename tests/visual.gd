@@ -18,6 +18,14 @@ func run():
 		var world := World.new()
 		root.add_child(world)
 		world.build(track)
+		assert(world.batches.is_empty())
+		var chunks := 0
+		for node in world.get_children():
+			if node is MultiMeshInstance3D and node.material_override == world.scenery:
+				var bounds: AABB = node.multimesh.get_aabb()
+				assert(bounds.size.x < 110 and bounds.size.z < 110)
+				chunks += 1
+		assert(chunks >= ceili(track.length_m / 82))
 		for site in track.terrain.towers:
 			var center := track.sample_at(site.x, site.y)
 			var clearance := INF
@@ -34,6 +42,16 @@ func run():
 			assert(world.contacts.is_empty() and world.marks.visible_instance_count == 0)
 			var kart = world.karts[0]
 			var ghost = world.karts[1]
+			world.set_shadows(1)
+			assert(world.sun.shadow_enabled and kart.proxy and not ghost.proxy)
+			assert(kart.proxy.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+			assert(kart.casters[0].cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+			world.set_shadows(2)
+			assert(not kart.proxy and kart.casters[0].cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+			world.set_shadows(-1)
+			assert(not world.sun.shadow_enabled and not kart.proxy and not kart.contact)
+			world.set_shadows(0)
+			assert(not world.sun.shadow_enabled and kart.contact and not ghost.contact)
 			assert(ghost.smoke.is_empty() and ghost.rig.head_meshes[0].transparency > 0.7)
 			var m = race.drivers[0].car
 			m.distance = 20
@@ -64,11 +82,11 @@ func run():
 			assert(world.marks.visible_instance_count == world.marks.instance_count)
 			m.airborne = true
 			world.sync(race, true, [], DT)
-			assert(world.contacts.is_empty() and not kart.smoke[0].emitting)
+			assert(world.contacts.is_empty() and not kart.smoke[0].emitting and not kart.contact.visible)
 			m.airborne = false
 			m.landing = 0.11
 			world.sync(race, true, [], DT)
-			assert(kart.chassis.position.y < -0.11)
+			assert(kart.chassis.position.y < -0.11 and kart.contact.visible)
 			m.recover(track)
 			world.sync(race, true, [], DT)
 			assert(world.contacts.is_empty() and kart.chassis.position.y == 0)

@@ -5,6 +5,7 @@ const RELIC_IDS := [
 	14, 15, 23, 24, 25, 26, 27, 28, 32, 33, 35, 37, 38, 39, 45, 46
 ]
 const HOME = preload("res://assets/ui/home.png")
+const CLOUD_PANEL = preload("res://assets/ui/cloud_panel.png")
 const SEALS = preload("res://assets/ui/seals.png")
 const CREST = preload("res://assets/branding/icon.svg")
 const LOGO = preload("res://assets/branding/logo.svg")
@@ -118,6 +119,11 @@ const SYMBOL := {
 	"更换赛道": 33,
 	"切换玩法": 3,
 	"切换圈数": 0,
+	"公开 / 仅房间码": 45,
+	"移交房主": 30,
+	"移出房间": 14,
+	"移除队员": 14,
+	"离开 / 解散车队": 9,
 	"成员管理": 6,
 	"交换发车位": 46,
 	"选择车手": 6,
@@ -143,12 +149,20 @@ var pointer := Vector2.ZERO
 var focus_until := 0
 var tooltip := ""
 var anchor := Vector2.ZERO
-const INK := Color("082624ef")
-const PANEL := Color("153f39ed")
-const GOLD := Color("f1cd83")
-const CYAN := Color("a6ead6")
-const WHITE := Color.WHITE
-const DIM := Color("d2d7b5")
+const CLOUD := Color("f1f9fff2")
+const PANEL := Color("ffffffbb")
+const CARD := Color("e0f3ff")
+const ACTIVE_FILL := Color("ffedbf")
+const SLOT := Color("e1effa")
+const AMBER := Color("91500b")
+const GOLD := Color("db9d40")
+const SKY := Color("2688cb")
+const EMPHASIS := Color("793c0a")
+const EDGE := Color("97bdda")
+const RULE := Color("7da7c294")
+const BLUE := Color("09619e")
+const INK := Color("153556")
+const DIM := Color("445f78")
 const TITLES := {
 	"onboard": "创建车手",
 	"network": "联机大厅",
@@ -181,6 +195,7 @@ const GUIDE := [
 	"{15} 氮气，{16} 道具，{17} 换槽，{18} 复位，{19} 后视"
 ]
 var font := SystemFont.new()
+var title_font := SystemFont.new()
 var buttons := []
 var styles := {}
 var maps := {}
@@ -192,9 +207,32 @@ func _ready():
 	size = Vector2(1280, 720)
 	get_viewport().size_changed.connect(layout)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	font.font_names = ["KaiTi", "STKaiti", "Microsoft YaHei UI"]
-	font.font_weight = 700
+	font.font_names = ["Microsoft YaHei UI", "Noto Sans SC", "PingFang SC"]
+	font.font_weight = 600
+	title_font.font_names = ["KaiTi", "STKaiti", "Source Han Serif SC", "Microsoft YaHei UI"]
+	title_font.font_weight = 700
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+
+func style_input(field: LineEdit, sz := 19):
+	field.add_theme_font_override("font", font)
+	field.add_theme_font_size_override("font_size", sz)
+	field.add_theme_color_override("font_color", INK)
+	field.add_theme_color_override("font_placeholder_color", Color("536e86"))
+	field.add_theme_color_override("caret_color", BLUE)
+	field.add_theme_color_override("selection_color", Color("a4d9ff"))
+	field.add_theme_color_override("font_selected_color", INK)
+	for pair in [["normal", SLOT, EDGE, 1], ["focus", Color.WHITE, SKY, 2]]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = pair[1]
+		style.border_color = pair[2]
+		style.set_border_width_all(pair[3])
+		style.set_corner_radius_all(6)
+		style.content_margin_left = 14
+		style.content_margin_right = 14
+		style.content_margin_top = 4
+		style.content_margin_bottom = 4
+		field.add_theme_stylebox_override(pair[0], style)
 
 
 func layout():
@@ -202,31 +240,95 @@ func layout():
 	var factor: float = game.cfg.ui_scale * 0.1
 	# Keep the full driving HUD inside the safe area. Compact menus have more room.
 	var compact: bool = game.page in ["settings", "controls", "display", "bindings", "video"]
-	var design := Vector2(540, 171 + 55 * game.rows.size()) if compact else Vector2(1280, 720)
+	var design := Vector2(540, 140 + 54 * game.rows.size()) if compact else Vector2(1280, 720)
 	var space := viewport - Vector2(0, 64) if compact else viewport
 	factor = minf(factor, minf(space.x / design.x, space.y / design.y))
 	scale = Vector2.ONE * factor
 	position = (space * 0.5 - Vector2(640, 333 if compact else 360) * factor).round()
 
 
-func box(x, y, w, h, color = INK):
-	if not styles.has(color):
+func box(x, y, w, h, color = CLOUD, radius := 8, border := RULE):
+	var key := [color, radius, border]
+	if not styles.has(key):
 		var style := StyleBoxFlat.new()
 		style.bg_color = color
-		style.set_corner_radius_all(5)
+		style.set_corner_radius_all(radius)
 		style.set_border_width_all(1)
-		style.border_color = Color("c49c5b") if color == INK else Color("a9996f9a")
-		style.shadow_color = Color("031f1a55")
-		style.shadow_size = 3
-		styles[color] = style
-	draw_style_box(styles[color], Rect2(x, y, w, h))
+		style.border_color = border
+		if color == CLOUD:
+			style.shadow_color = Color("15395e40")
+			style.shadow_size = 6
+			style.shadow_offset = Vector2(0, 2)
+		styles[key] = style
+	draw_style_box(styles[key], Rect2(x, y, w, h))
 
 
-func text(x, y, s, size := 20, c := WHITE, center := false):
+func _diamond(center: Vector2, r: float, color: Color):
+	draw_colored_polygon(
+		[center + Vector2(0, -r), center + Vector2(r, 0), center + Vector2(0, r), center + Vector2(-r, 0)],
+		color
+	)
+
+
+func frame(x: float, y: float, w: float, h: float):
+	var decorated := w >= 300 and h >= 100
+	box(x, y, w, h, CLOUD, 12, GOLD if decorated else EDGE)
+	if decorated:
+		var area := Rect2(x + 5, y + 5, w - 10, h - 10)
+		var source := Rect2(Vector2.ZERO, CLOUD_PANEL.get_size())
+		source.size.y *= clampf(area.size.y / area.size.x, 0.4, 1.0)
+		source.position.y = CLOUD_PANEL.get_height() - source.size.y
+		draw_texture_rect_region(CLOUD_PANEL, area, source)
+
+
+func divider(x1: float, x2: float, y: float):
+	draw_line(Vector2(x1, y), Vector2(x2, y), RULE, 1)
+	_diamond(Vector2((x1 + x2) * 0.5, y), 4.0, GOLD)
+
+
+func pill(x: float, y: float, w: float, h: float, label_text: String, fg := AMBER, bg := SLOT, sz := 14, border := RULE):
+	box(x, y, w, h, bg, 8, border)
+	text(x + w * 0.5, y + h * 0.5 + sz * 0.36, label_text, sz, fg, true)
+
+
+func keycap(x: float, y: float, h: float, key_text: String, fg := AMBER, sz := 14) -> float:
+	var w := maxf(32.0, font.get_string_size(key_text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x + 18.0)
+	pill(x, y, w, h, key_text, fg, SLOT, sz, EDGE)
+	return w
+
+
+func progress_bar(x: float, y: float, w: float, h: float, ratio: float, fill := BLUE):
+	box(x, y, w, h, SLOT, int(h * 0.5), EDGE)
+	var clamped := clampf(ratio, 0.0, 1.0)
+	if clamped > 0:
+		var fw := maxf(h, (w - 4) * clamped)
+		var bar := Rect2(x + 2, y + 2, minf(w - 4, fw), h - 4)
+		draw_rect(bar, fill)
+		bar.size.y = maxf(1.0, bar.size.y * 0.35)
+		draw_rect(bar, Color(Color.WHITE, 0.28))
+
+
+func panel_header(x: float, top: float, w: float, heading: String, badge := ""):
+	draw_texture_rect(CREST, Rect2(x + 24, top + 20, 34, 34), false)
+	text(x + 68, top + 49, heading, 32, INK, false, 0, title_font)
+	if badge:
+		var bw := font.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20
+		pill(x + w - 24 - bw, top + 24, bw, 26, badge, AMBER, SLOT, 13)
+	divider(x + 22, x + w - 22, top + 72)
+
+
+func stat_bar(x: float, y: float, w: float, label_text: String, ratio: float, col := BLUE):
+	text(x, y + 12, label_text, 13, DIM)
+	progress_bar(x + 42, y + 3, w - 42, 8, ratio, col)
+
+
+func text(x, y, s, sz := 20, c := INK, center := false, outline := 0, fnt: Font = font):
 	var p := Vector2(x, y)
 	if center:
-		p.x -= font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / 2
-	draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, c)
+		p.x -= fnt.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x / 2
+	if outline:
+		draw_string_outline(fnt, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, outline, Color(CLOUD, c.a))
+	draw_string(fnt, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, c)
 
 
 func stamp(t):
@@ -249,10 +351,10 @@ func minimap(track, center, zoom, live):
 		path.append(path[0])
 		maps[key] = path
 	var route: PackedVector2Array = maps[key]
-	draw_polyline(route, INK, 12, true)
-	draw_polyline(route, WHITE, 5, true)
+	draw_polyline(route, CLOUD, 7 if live else 12, true)
+	draw_polyline(route, INK, 3 if live else 5, true)
 	var start: Vector2 = map_point(Vector2.ZERO, center, zoom)
-	draw_line(start - Vector2(8, 0), start + Vector2(8, 0), GOLD, 4)
+	draw_line(start - Vector2(8, 0), start + Vector2(8, 0), AMBER, 4)
 	if not live:
 		return
 	var r = game.race
@@ -263,53 +365,62 @@ func minimap(track, center, zoom, live):
 		var tint := (
 			(Color("56b4e9") if r.teams and d.id % 2 == game.watch % 2 else Color("e69f00"))
 			if game.cfg.colorblind
-			else (GOLD if r.teams and d.id % 2 == game.watch % 2 else Color("c95648"))
+			else (AMBER if r.teams and d.id % 2 == game.watch % 2 else Color("c95648"))
 		)
-		draw_circle(p, 6, INK)
-		draw_circle(p, 4, tint)
+		draw_circle(p, 4, CLOUD)
+		draw_circle(p, 3, tint)
 	var m = r.drivers[game.watch].car
 	var pos = map_point(m.pos, center, zoom)
 	var f: Vector2 = m.forward()
-	draw_circle(pos, 10, INK)
-	draw_colored_polygon([pos + f * 10, pos + f.rotated(2.25) * 9, pos + f.rotated(-2.25) * 9], CYAN)
+	draw_circle(pos, 8, CLOUD)
+	draw_colored_polygon([pos + f * 8, pos + f.rotated(2.25) * 6, pos + f.rotated(-2.25) * 6], BLUE)
 
 
 func draw_standings(online):
 	var data: Dictionary = online.client.standings
 	if not data:
-		text(607, 194, "读取中…", 19)
+		text(600, 178, "读取中…", 18, DIM)
 		return
 	var title := "赛季积分" if data.route < 0 else "排位单圈纪录"
-	text(607, 184, "%s    %s" % [online.board_title(), title], 21, GOLD)
-	text(1144, 184, "%d / %d" % [data.page + 1, data.pages], 19, DIM, true)
+	text(596, 152, "%s  ·  %s" % [online.board_title(), title], 19, AMBER)
+	pill(1148, 132, 68, 26, "%d / %d" % [data.page + 1, data.pages], BLUE, SLOT, 14)
 	var personal := "未上榜"
 	if data.personal:
-		personal = "第 %d 名    %s" % [data.personal[0], online.board_score(data.personal[1])]
-	box(595, 202, 610, 47, PANEL)
-	text(612, 232, "我的成绩    " + personal, 19, CYAN)
-	text(1052, 232, "荣誉星 %d" % online.client.info.stars, 19, GOLD)
+		personal = "第 %d 名  ·  %s" % [data.personal[0], online.board_score(data.personal[1])]
+	box(594, 168, 622, 46, PANEL, 6, EDGE)
+	text(612, 197, "我的成绩    " + personal, 17, BLUE)
+	pill(1086, 178, 116, 26, "荣誉星 %d" % online.client.info.stars, AMBER, SLOT, 14)
+	box(594, 226, 622, 32, SLOT, 5)
+	text(628, 247, "名次", 14, DIM, true)
+	text(694, 247, "车手", 14, DIM)
+	text(890, 247, "成绩", 14, DIM)
+	if data.route < 0:
+		text(1040, 247, "段位", 14, DIM)
 	if not data.entries:
-		text(900, 349, "暂无排位成绩", 22, DIM, true)
+		text(905, 360, "暂无排位成绩", 20, DIM, true)
+		return
 	for i in data.entries.size():
 		var entry: Array = data.entries[i]
-		var y: int = 286 + i * 42
+		var y: int = 290 + i * 42
 		var mine: bool = entry[1] == online.client.identity
 		if mine:
-			box(595, y - 26, 610, 37, Color("236053"))
-		text(639, y, str(entry[0]), 20, GOLD if entry[0] <= 3 else DIM, true)
-		text(700, y, entry[1], 19, CYAN if mine else WHITE)
-		text(888, y, online.board_score(entry[2]), 19, GOLD if mine else WHITE)
+			navigation_box(Rect2(594, y - 26, 622, 37), true, CARD)
+		elif i % 2 == 0:
+			box(594, y - 26, 622, 37, Color("ddecf9a0"), 5, Color("00000000"))
+		text(628, y, str(entry[0]), 18, AMBER if entry[0] <= 3 else DIM, true)
+		text(694, y, entry[1], 17, BLUE if mine else INK)
+		text(890, y, online.board_score(entry[2]), 17, AMBER if mine else INK)
 		if data.route < 0:
-			text(1030, y, entry[3], 18, DIM)
+			text(1040, y, entry[3], 16, BLUE if mine else DIM)
 		if mine:
-			icon(6, Vector2(1174, y - 7), 22, "你")
+			icon(6, Vector2(1186, y - 7), 20, "你")
 
 
-func icon(id: int, center: Vector2, size: int, title := ""):
-	var extent := Vector2.ONE * (size + 12)
+func icon(id: int, center: Vector2, sz: int, title := ""):
+	var extent := Vector2.ONE * (sz + 12)
 	var rect := Rect2(center - extent * 0.5, extent)
 	if id in range(1, 10):
-		seal(id, center, size + 7)
+		seal(id, center, sz + 7)
 	else:
 		var slot := RELIC_IDS.find(id)
 		var cell := RELICS.get_size() / Vector2(4, 8)
@@ -326,12 +437,17 @@ func focus_button():
 
 
 func navigation_box(rect: Rect2, active: bool, background: Color):
-	box(rect.position.x, rect.position.y, rect.size.x, rect.size.y, Color("236053") if active else background)
+	box(
+		rect.position.x,
+		rect.position.y,
+		rect.size.x,
+		rect.size.y,
+		ACTIVE_FILL if active else background,
+		9,
+		GOLD if active else RULE
+	)
 	if active:
-		draw_rect(rect.grow(-4), GOLD, false, 1, true)
-		for x in [rect.position.x + 5, rect.end.x - 5]:
-			var p := Vector2(x, rect.get_center().y)
-			draw_colored_polygon([p + Vector2(-4, 0), p + Vector2(0, -9), p + Vector2(4, 0), p + Vector2(0, 9)], GOLD)
+		_diamond(Vector2(rect.position.x + 10, rect.get_center().y), 4.5, AMBER)
 
 
 const HOME_HINTS := [
@@ -343,64 +459,67 @@ const HOME_HINTS := [
 
 func home_button(i: int):
 	var rect := (
-		Rect2(53, 146, 288, 74) if not i else Rect2(52 + (i - 1) % 3 * 100, 228 + (i - 1) / 3 * 106, 92, 104)
+		Rect2(50, 140, 296, 68) if not i else Rect2(50 + (i - 1) % 3 * 100, 222 + (i - 1) / 3 * 112, 92, 102)
 	)
 	buttons.append(rect)
 	var hover := mouse_mode and rect.has_point(pointer)
 	var active: bool = hover or (not mouse_mode and game.cursor == i)
 	var center := rect.get_center()
-	var tint := GOLD if active else WHITE
+	var tint := EMPHASIS if active else INK
 	if not i:
-		navigation_box(rect, active, INK)
-		icon(0, center - Vector2(64, 0), 44)
-		text(center.x + 27, center.y + 9, game.rows[i], 26, tint, true)
+		box(rect.position.x, rect.position.y, rect.size.x, rect.size.y, Color("ffd279") if active else ACTIVE_FILL, 12, GOLD)
+		for side in [-1, 1]:
+			_diamond(center + Vector2(side * 126, 0), 5.0, AMBER if active else GOLD)
+		icon(0, center - Vector2(68, 0), 42)
+		text(center.x + 22, center.y + 9, game.rows[i], 25, tint, true, 0, title_font)
 	else:
 		var emblem := center - Vector2(0, 12)
 		if active:
-			draw_circle(emblem, 39, Color("7cffe195"), true, -1, true)
-			draw_arc(emblem, 39, 0, TAU, 64, GOLD, 2, true)
-		seal(i, emblem, 80 if active else 74)
-		text(center.x, center.y + 47, game.rows[i], 17, tint, true)
+			box(rect.position.x, rect.position.y, rect.size.x, rect.size.y, ACTIVE_FILL, 12, GOLD)
+		seal(i, emblem, 72 if active else 66)
+		text(center.x, center.y + 42, game.rows[i], 16, tint, true)
 	if active and (hover or Time.get_ticks_msec() < focus_until):
 		tooltip = HOME_HINTS[i]
-		anchor = Vector2(384 + font.get_string_size(tooltip, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x / 2, center.y + 43)
+		anchor = Vector2(384 + font.get_string_size(tooltip, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x / 2, center.y + 40)
 
 
-func seal(i: int, center: Vector2, size: int):
+func seal(i: int, center: Vector2, sz: int):
 	var cell := SEALS.get_size() / 3.0
 	var region := Rect2(Vector2((i - 1) % 3, (i - 1) / 3) * cell, cell)
-	draw_texture_rect_region(SEALS, Rect2(center - Vector2.ONE * size * 0.5, Vector2.ONE * size), region)
+	draw_texture_rect_region(SEALS, Rect2(center - Vector2.ONE * sz * 0.5, Vector2.ONE * sz), region)
 
 
-func button(i: int, x: int, y: int, w: int):
+func button(i: int, x: int, y: int, w: int, h := 46):
 	var row = game.rows[i]
 	var val: String = game.value(row)
 	var selected: bool = game.cursor == i and not mouse_mode
-	buttons.append(Rect2(x, y, w, 46))
+	buttons.append(Rect2(x, y, w, h))
 	var hover: bool = mouse_mode and buttons.back().has_point(pointer)
 	var active: bool = selected or hover
 	navigation_box(buttons.back(), active, PANEL)
-	var tint := GOLD if active else WHITE
+	var tint := EMPHASIS if active else INK
+	var cy := y + h * 0.5
 	if SYMBOL.has(row):
-		var label_width := font.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
-		var cx := x + 37.0 if val or row == "车手昵称" else x + (w - label_width - 10) / 2.0
-		icon(SYMBOL[row], Vector2(cx, y + 23), 28)
-		if row != "车手昵称":
-			text(cx + 28, y + 31, row, 20, tint)
+		var label_width := font.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		var cx := x + 36.0 if val or row == "车手昵称" else x + (w - label_width - 10) / 2.0
+		icon(SYMBOL[row], Vector2(cx, cy), 26)
+		text(cx + 26, cy + 7, row, 18, tint)
 	else:
-		text(x + 19, y + 31, row, 20, tint)
+		text(x + 19, cy + 7, row, 18, tint)
 	if val in ["开", "关"]:
-		box(x + w - 92, y + 10, 62, 26, INK if active else Color("49695e"))
-		draw_circle(Vector2(x + w - (44 if val == "开" else 78), y + 23), 9, CYAN if val == "开" else DIM)
+		var on: bool = val == "开"
+		box(x + w - 90, cy - 13, 60, 26, SKY if on else SLOT, 13, BLUE if on else EDGE)
+		var kx := x + w - (43 if on else 77)
+		draw_circle(Vector2(kx, cy), 9, Color.WHITE if on else DIM, true, -1, true)
 	elif val:
-		text(x + w - 112, y + 30, val, 18, GOLD if active else CYAN, true)
+		text(x + w - 112, cy + 6, val, 16, EMPHASIS if active else BLUE, true)
 		if game.page != "bindings":
 			for side in [-1, 1]:
-				var tip := Vector2(x + w - 112 + side * 89, y + 23)
-				var inset := tip - Vector2(side * 9, 0)
-				draw_colored_polygon([tip, inset + Vector2(0, 6), inset - Vector2(0, 6)], GOLD)
+				var tip := Vector2(x + w - 112 + side * 88, cy)
+				var inset := tip - Vector2(side * 8, 0)
+				draw_colored_polygon([tip, inset + Vector2(0, 5), inset - Vector2(0, 5)], AMBER if active else Color(AMBER, 0.78))
 	elif not SYMBOL.has(row):
-		icon(11, Vector2(x + w - 36, y + 23), 20)
+		icon(11, Vector2(x + w - 34, cy), 18)
 
 
 func _draw():
@@ -411,20 +530,30 @@ func _draw():
 	elif game.page == "replay":
 		var g = game
 		var replay = g.race.replay
-		box(32, 26, 440, 100)
-		icon(11, Vector2(65, 59), 34, "比赛回放")
-		text(96, 65, g.race.track.title() + "    ·    " + g.Session.NAMES[g.watch], 19, GOLD)
-		text(52, 98, "%s / %s" % [stamp(replay.time), stamp(replay.duration())], 21, CYAN)
+		frame(24, 22, 464, 108)
+		icon(11, Vector2(58, 56), 30, "比赛回放")
+		text(88, 63, g.race.track.title() + "  ·  " + g.Session.NAMES[g.watch], 18, AMBER)
+		text(44, 94, "%s / %s" % [stamp(replay.time), stamp(replay.duration())], 18, BLUE)
 		if replay.paused:
-			text(389, 98, "已结束" if replay.time == replay.duration() else "已暂停", 16, GOLD)
-		draw_line(Vector2(52, 112), Vector2(450, 112), DIM, 3)
+			pill(390, 74, 78, 24, "已结束" if replay.time == replay.duration() else "已暂停", AMBER, SLOT, 13)
 		var total := maxf(replay.duration(), 0.001)
-		var progress := Vector2(52 + 398 * replay.time / total, 112)
-		draw_line(Vector2(52, 112), progress, GOLD, 3)
-		draw_circle(progress, 5, CYAN)
-		box(32, 666, 800, 40)
+		progress_bar(44, 106, 424, 10, replay.time / total, AMBER)
+		var prog_x := 44 + 424 * clampf(replay.time / total, 0.0, 1.0)
+		draw_circle(Vector2(prog_x, 111), 6, BLUE)
+		frame(28, 662, 764, 42)
 		var keys := ["A", "B"] if g.controls.pad else ["Space", "Esc"]
-		text(52, 693, "左右切换车手    上下快进 / 快退 5 秒    %s 暂停 / 继续    %s 返回结算" % keys, 17, DIM)
+		var cx := 44.0
+		cx += keycap(cx, 670, 26, "← →") + 8
+		text(cx, 689, "切换车手", 15, DIM)
+		cx += 82
+		cx += keycap(cx, 670, 26, "↑ ↓") + 8
+		text(cx, 689, "快进/退 5s", 15, DIM)
+		cx += 98
+		cx += keycap(cx, 670, 26, keys[0]) + 8
+		text(cx, 689, "暂停/继续", 15, DIM)
+		cx += 88
+		cx += keycap(cx, 670, 26, keys[1]) + 8
+		text(cx, 689, "返回结算", 15, DIM)
 	elif game.ceremony:
 		awards()
 	elif game.page == "result":
@@ -432,15 +561,164 @@ func _draw():
 	else:
 		menus()
 	if tooltip:
-		var width := font.get_string_size(tooltip, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 32
-		var x := clampf(anchor.x, width * 0.5 + 6, 1274 - width * 0.5)
-		var y := anchor.y - 62 if anchor.y > 72 else anchor.y + 26
-		box(x - width * 0.5, y, width, 38, Color("082c27"))
-		draw_rect(Rect2(x - width * 0.5 + 3, y + 3, width - 6, 32), Color("cfa76c"), false, 1)
-		text(x, y + 26, tooltip, 18, GOLD, true)
+		var width := font.get_string_size(tooltip, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 34
+		var x := clampf(anchor.x, width * 0.5 + 8, 1272 - width * 0.5)
+		var y := anchor.y - 58 if anchor.y > 72 else anchor.y + 24
+		frame(x - width * 0.5, y, width, 36)
+		text(x, y + 24, tooltip, 16, EMPHASIS, true)
 	if game.profile.error or game.notice_time > 0:
-		box(434, 607, 412, 46)
-		text(640, 637, game.profile.error if game.profile.error else game.notice, 18, GOLD, true)
+		var msg: String = game.profile.error if game.profile.error else game.notice
+		var nw := maxf(412.0, font.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 64.0)
+		frame(640 - nw * 0.5, 606, nw, 46)
+		text(640, 635, msg, 17, EMPHASIS, true)
+
+
+func _draw_network_panel(g):
+	var labels := {
+		"address": "连接服务器",
+		"connecting": "连接中",
+		"error": "连接失败",
+		"lobby": "联机大厅",
+		"room": "赛前准备",
+		"members": "成员管理",
+		"queue": "匹配中",
+		"modes": "快速匹配",
+		"offer": "匹配成功",
+		"social": "好友与车队",
+		"team": "车队管理",
+		"invite": "邀请车手",
+		"podium": "比赛成绩",
+		"board": "赛季排行"
+	}
+	frame(564, 36, 684, 616)
+	panel_header(564, 36, 684, labels[g.online.view], "联机模式" if g.online.client else "未连接")
+	if g.online.view == "board":
+		draw_standings(g.online)
+		return
+	var net_lines: Array = g.online.lines()
+	var y := 194 if g.online.field.visible else 128
+	var count := net_lines.size()
+	var step := 32 if count > 10 else 44
+	var card_h := 28 if step < 40 else 38
+	for i in count:
+		var line: String = net_lines[i]
+		if line.is_empty():
+			continue
+		if i == 0:
+			box(594, y, 624, 44, PANEL, 6, EDGE)
+			text(612, y + 28, line, 18, BLUE)
+			y += 56
+			continue
+		var is_notice: bool = g.online.view in ["social", "team", "invite"] and i == count - 1
+		var selected := line.begins_with("◆")
+		var chat := line.begins_with("▸")
+		if is_notice:
+			box(594, 584, 624, 42, CARD, 6, AMBER)
+			text(612, 611, line, 16, EMPHASIS)
+		elif selected:
+			navigation_box(Rect2(594, y, 624, card_h), true, CARD)
+			text(618, y + card_h * 0.5 + 6, line.trim_prefix("◆  "), 16 if step < 40 else 17, EMPHASIS)
+			y += step
+		elif chat:
+			box(594, y, 624, card_h, SLOT, 5)
+			text(612, y + card_h * 0.5 + 6, line, 15, BLUE)
+			y += step
+		elif line.begins_with("邀请"):
+			box(594, y + 4, 624, card_h, PANEL, 6, EDGE)
+			text(612, y + 4 + card_h * 0.5 + 6, line, 15, AMBER)
+			y += step + 4
+		else:
+			if i % 2 == 1:
+				box(594, y, 624, card_h, Color("ddecf9a0"), 5, Color("00000000"))
+			text(612, y + card_h * 0.5 + 6, line, 15 if step < 40 else 17, INK)
+			y += step
+
+
+func _draw_guide(g):
+	frame(564, 102, 684, 514)
+	panel_header(564, 102, 684, "按键与操控指南")
+	var keys: Array = g.controls.keys.map(func(code): return OS.get_keycode_string(code))
+	for i in g.controls.pad_buttons.size():
+		keys.append(g.controls.pad_label(i))
+	box(588, 188, 636, 260, PANEL, 7)
+	text(606, 214, "键盘操控", 16, AMBER)
+	var kb_rows := [
+		[keys[0] + " " + keys[1] + " " + keys[2] + " " + keys[3] + " / WASD", "油门 · 刹车 · 转向"],
+		["速度 > 47 km/h + 方向 + " + keys[4], "触发漂移"],
+		["反打回正或松 " + keys[4] + " 后再按油门", "触发小喷"],
+		[keys[5] + " / " + keys[9] + " / " + keys[8] + " / R", "氮气 · 后视 · 复位 · 重开"],
+		[keys[6] + " 使用   " + keys[7] + " 切换", "道具赛碰灵灯拾取"],
+		["Esc / F1 / F11 / M", "暂停 · 调校 · 全屏 · 静音"]
+	]
+	for i in kb_rows.size():
+		var ry := 230 + i * 35
+		var kw := keycap(606, ry, 26, kb_rows[i][0], BLUE if i % 2 == 0 else AMBER, 13)
+		text(606 + kw + 16, ry + 19, kb_rows[i][1], 16, INK)
+	box(588, 462, 636, 132, PANEL, 7)
+	text(606, 488, "手柄操控", 16, AMBER)
+	var pad_rows := [
+		["RT / LT  ·  左摇杆", "油门刹车 · 转向"],
+		[keys[14] + "  ·  " + keys[15], "漂移 · 氮气"],
+		[keys[16] + " / " + keys[17] + " / " + keys[18] + " / " + keys[19], "道具 · 换槽 · 复位 · 后视"]
+	]
+	for i in pad_rows.size():
+		var ry := 502 + i * 29
+		var kw := keycap(606, ry, 24, pad_rows[i][0], AMBER, 13)
+		text(606 + kw + 16, ry + 17, pad_rows[i][1], 15, INK)
+
+
+func _draw_profile(g, c):
+	frame(564, 102, 684, 554)
+	box(588, 124, 636, 114, PANEL, 7, EDGE)
+	icon(6, Vector2(636, 174), 56, "车手档案")
+	var lv: int = g.profile.rank_level()
+	var xp: int = c.xp % 100
+	text(688, 158, "%s  ·  %s" % [c.nickname, g.Profile.DRIVERS[c.driver]], 22, AMBER)
+	pill(950, 138, 66, 24, "Lv.%d" % lv, EMPHASIS, SLOT, 14)
+	progress_bar(1028, 144, 118, 12, xp / 100.0, BLUE)
+	text(1156, 155, "%d/100" % xp, 13, DIM)
+	var rate := "%.1f%%" % (100.0 * c.finishes / c.starts) if c.starts else "—"
+	var kpis := [
+		["参赛", str(c.starts)],
+		["完赛率", "%d (%s)" % [c.finishes, rate]],
+		["胜场 / 冠军", "%d / %d" % [c.wins, c.cups]],
+		["漂移 / 小喷", "%d / %d" % [c.drifts, c.sprays]]
+	]
+	for i in 4:
+		var kx := 688 + i * 132
+		box(kx, 174, 124, 48, SLOT, 5)
+		text(kx + 10, 194, kpis[i][0], 12, DIM)
+		text(kx + 10, 214, kpis[i][1], 15, BLUE if i >= 2 else INK)
+	box(588, 252, 304, 384, PANEL, 7)
+	text(606, 282, "成就勋章", 18, AMBER)
+	pill(790, 263, 86, 24, "每项 +40 金", AMBER, SLOT, 12)
+	divider(606, 874, 296)
+	var medal_names := ["首次完赛", "累计小喷 5 次", "首次对战胜利", "累计漂移 50 次", "赢得巡回杯"]
+	for i in 5:
+		var my := 314 + i * 60
+		var earned: bool = i in c.medals
+		box(604, my, 272, 50, CARD if earned else SLOT, 6, AMBER if earned else RULE)
+		icon(13 if earned else 10, Vector2(630, my + 25), 24, "已达成" if earned else "未达成")
+		text(656, my + 31, medal_names[i], 15, INK if earned else DIM)
+		pill(810, my + 13, 56, 22, "已达成" if earned else "未达成", BLUE if earned else DIM, SLOT, 12)
+	box(906, 252, 318, 384, PANEL, 7)
+	text(924, 282, "%s计时最佳  ·  %d 圈" % ["反向" if c.reverse else "正向", c.laps], 17, AMBER)
+	divider(924, 1206, 296)
+	for i in g.Circuit.NAMES.size():
+		var ty: int = 322 + i * 27
+		text(926, ty, g.Circuit.NAMES[i], 15, INK)
+		text(1078, ty, stamp(g.profile.best(i)), 16, BLUE)
+	divider(924, 1206, 478)
+	text(924, 504, "今日任务", 17, AMBER)
+	for i in g.Profile.QUESTS.size():
+		var q: Dictionary = g.Profile.QUESTS[i]
+		var prog: int = c.quest_prog[i]
+		var claimed: bool = i in c.quest_claimed
+		var qy: int = 516 + i * 38
+		text(924, qy + 14, q.title, 14, DIM if claimed else INK)
+		text(1096, qy + 14, "%d/%d" % [mini(prog, q.goal), q.goal], 12, DIM)
+		pill(1136, qy - 1, 70, 20, "已领" if claimed else "+%d 金" % q.reward, DIM if claimed else AMBER, SLOT, 12)
+		progress_bar(924, qy + 22, 282, 7, 1.0 if claimed else float(prog) / maxf(1.0, float(q.goal)), DIM if claimed else BLUE)
 
 
 func menus():
@@ -451,35 +729,30 @@ func menus():
 		page in ["onboard", "guide", "profile", "setup", "garage", "home", "school", "practice", "report", "network"]
 	)
 	if not right:
-		draw_rect(Rect2(-position / scale, get_viewport_rect().size / scale), Color("09232177"))
+		draw_rect(Rect2(-position / scale, get_viewport_rect().size / scale), Color("22467066"))
 	var x := 48 if right else 404
-	var step_y := 50 if g.rows.size() > 8 else 55
-	var height := 610 if page == "home" else maxi(278, 171 + g.rows.size() * step_y)
-	var top := (666 - height) / 2 if not right else 44
+	var step_y := 50 if g.rows.size() > 8 else 54
+	var btn_h := 44 if g.rows.size() > 8 else 46
+	var height := 540 if page == "home" else maxi(278, 114 + g.rows.size() * step_y)
+	var top := (666 - height) / 2 if not right else 36
 	if page == "home":
 		var area := Rect2(-position / scale, get_viewport_rect().size / scale)
 		var extent := Vector2(1280, 720) * maxf(area.size.x / 1280, area.size.y / 720)
 		draw_texture_rect(HOME, Rect2(area.get_center() - extent * 0.5, extent), false)
-		box(32, 44, 330, 522, Color("082624db"))
-		draw_rect(Rect2(37, 49, 320, 512), Color("d8bd80"), false, 1)
-		draw_texture_rect(LOGO, Rect2(48, 64, 300, 62), false)
+		frame(32, 36, 332, 540)
+		draw_texture_rect(LOGO, Rect2(48, 52, 300, 62), false)
+		divider(54, 342, 126)
 	else:
-		box(x, top, 472, height)
-		draw_texture_rect(CREST, Rect2(x + 25, top + 17, 40, 40), false)
-		text(
-			x + 25,
-			top + 100,
-			"联机中 · 计时继续" if page == "pause" and g.online.client else TITLES[page],
-			43,
-			WHITE
-		)
+		frame(x, top, 472, height)
+		var heading: String = "联机中 · 计时继续" if page == "pause" and g.online.client else TITLES[page]
+		panel_header(x, top, 472, heading)
 	for i in g.rows.size():
 		if page == "home":
 			home_button(i)
 		else:
-			button(i, x + 22, top + 127 + step_y * i, 428)
+			button(i, x + 22, top + 92 + step_y * i, 428, btn_h)
 	if page == "leave":
-		text(640, top + 267, "本局进度和奖励将丢失", 17, DIM, true)
+		text(640, top + 244, "本局进度和奖励将丢失", 16, DIM, true)
 	if page == "buy":
 		var items_buy := PackedStringArray()
 		if g.paint not in c.owned:
@@ -490,130 +763,111 @@ func menus():
 			items_buy.append(["青玉簪", "鎏金冠"][g.helmet_sel])
 		text(
 			640,
-			top + 267,
+			top + 244,
 			"花费 %d 金币购买%s" % [g.garage_cost(), "、".join(items_buy)],
-			17,
-			GOLD,
+			16,
+			AMBER,
 			true
 		)
 	if right and page != "network":
-		box(1010, 44, 222, 48)
-		icon(10, Vector2(1037, 68), 26, "金币")
-		text(1057, 75, str(c.coins), 17, GOLD)
-		icon(3, Vector2(1155, 68), 26, "胜场")
-		text(1177, 75, str(c.wins), 17, GOLD)
+		frame(996, 36, 252, 48)
+		icon(10, Vector2(1026, 60), 24, "金币")
+		text(1048, 66, str(c.coins), 17, AMBER)
+		draw_line(Vector2(1126, 46), Vector2(1126, 74), RULE, 1)
+		icon(3, Vector2(1156, 60), 24, "胜场")
+		text(1178, 66, str(c.wins), 17, AMBER)
 	match page:
 		"network":
-			box(565, 70, 670, 560)
-			var labels := {
-				"address": "连接服务器",
-				"connecting": "连接中",
-				"error": "连接失败",
-				"lobby": "联机大厅",
-				"room": "赛前准备",
-				"members": "成员管理",
-				"queue": "匹配中",
-				"modes": "快速匹配",
-				"offer": "匹配成功",
-				"social": "好友与车队",
-				"team": "车队管理",
-				"invite": "邀请车手",
-				"podium": "比赛成绩",
-				"board": "赛季排行"
-			}
-			text(607, 141, labels[g.online.view], 30, CYAN)
-			if g.online.view == "board":
-				draw_standings(g.online)
-			else:
-				var net_lines: Array = g.online.lines()
-				var step := 28 if net_lines.size() > 10 else 40
-				var y := 281 if g.online.field.visible else 190
-				for line in net_lines:
-					text(607, y, line, 17 if step < 40 else 19)
-					y += step
+			_draw_network_panel(g)
 		"practice":
 			var track = g.get_track(g.practice_route)
-			box(615, 115, 617, 500)
-			text(645, 161, "训练场    /    " + g.Circuit.NAMES[g.practice_route], 24, GOLD)
-			var center := Vector2(915, 340)
-			minimap(track, center, 0.6, false)
-			draw_circle(
-				map_point(track.sample_at(g.practice_gate * track.length_m / 4), center, 0.6), 9, CYAN
-			)
-			text(645, 546, "F2 记录起点，R 重跑，F1 调校", 19, CYAN)
-			text(645, 585, "不限圈数，部分圈不计最佳。训练不发奖励。", 18, DIM)
+			frame(564, 102, 684, 514)
+			panel_header(564, 102, 684, "训练场 · " + g.Circuit.NAMES[g.practice_route], "自由练习")
+			box(588, 190, 636, 326, SLOT, 8)
+			var center := Vector2(906, 353)
+			minimap(track, center, 0.58, false)
+			var gate_pos: Vector2 = map_point(track.sample_at(g.practice_gate * track.length_m / 4), center, 0.58)
+			draw_circle(gate_pos, 12, Color(BLUE, 0.25))
+			draw_circle(gate_pos, 7, BLUE)
+			box(588, 530, 636, 64, PANEL, 6)
+			var px := 606.0
+			px += keycap(px, 540, 24, "F2", BLUE, 13) + 8
+			text(px, 557, "记录起点", 14, INK)
+			px += 74
+			px += keycap(px, 540, 24, "R", BLUE, 13) + 8
+			text(px, 557, "重跑", 14, INK)
+			px += 48
+			px += keycap(px, 540, 24, "F1", BLUE, 13) + 8
+			text(px, 557, "调校", 14, INK)
+			text(606, 583, "不限圈数 · 部分圈不计最佳 · 训练不发放奖励", 13, DIM)
 		"school", "report":
 			var a = g.Academy.new(g.lesson) if page == "school" else g.course
-			box(565, 120, 667, 385)
-			text(
-				598,
-				177,
-				(
-					"生涯 %d / 3    %s" % [a.route + 1, a.LESSONS[g.lesson]]
-					if g.lesson >= a.CAREER
-					else "%02d / %02d    %s" % [g.lesson + 1, a.CAREER, a.LESSONS[g.lesson]]
-				),
-				28,
-				GOLD
+			frame(564, 102, 684, 386)
+			var tag := (
+				"生涯 %d / 3" % [a.route + 1]
+				if g.lesson >= a.CAREER
+				else "课程 %02d / %02d" % [g.lesson + 1, a.CAREER]
 			)
-			text(598, 231, a.hint(g.controls), 20)
-			if page == "school":
-				box(565, 522, 667, 100)
-				var chapter = g.Academy.new(g.Academy.CAREER + mini(2, c.career))
-				text(598, 562, "车手生涯  %d / 3    %s" % [c.career, chapter.LESSONS[chapter.index]], 21, GOLD)
-				text(598, 598, chapter.hint(g.controls) + "    首通 +100 金币", 18)
+			panel_header(564, 102, 684, a.LESSONS[g.lesson], tag)
+			box(588, 190, 636, 60, PANEL, 6)
+			text(608, 226, a.hint(g.controls), 18, INK)
+			box(588, 264, 636, 138, PANEL, 6)
 			if page == "report":
-				text(598, 294, a.feedback, 21, CYAN if a.grade else GOLD)
-				text(
-					598,
-					345,
-					"用时   " + stamp(g.race.drivers[0].finish if g.race.drivers[0].finish else g.race.elapsed),
-					20
-				)
-				text(598, 410, "经验 +%d      金币 +%d" % [g.profile.last_xp, g.profile.last_reward], 22, GOLD)
+				pill(608, 280, 120, 28, "挑战通过" if a.grade else "未达目标", BLUE if a.grade else AMBER, SLOT, 14)
+				text(746, 300, a.feedback, 19, BLUE if a.grade else AMBER)
+				text(608, 344, "本次用时   " + stamp(g.race.drivers[0].finish if g.race.drivers[0].finish else g.race.elapsed), 18, INK)
+				pill(608, 362, 134, 26, "经验 +%d" % g.profile.last_xp, BLUE, SLOT, 14)
+				pill(754, 362, 134, 26, "金币 +%d" % g.profile.last_reward, AMBER, SLOT, 14)
 			elif g.lesson < a.EXAM:
-				text(598, 305, "已通过" if g.lesson in c.lessons else "首次通过 +15 经验", 22, CYAN)
-				text(598, 368, "基础课程    %d / %d" % [c.lessons.size(), a.EXAM], 20)
+				var passed: bool = g.lesson in c.lessons
+				pill(608, 282, 130, 28, "已通过" if passed else "未完成", BLUE if passed else AMBER, SLOT, 14)
+				text(754, 302, "可重复练习巩固技巧" if passed else "首次通过可获 +15 经验", 18, BLUE if passed else INK)
+				text(608, 356, "基础课程完成进度    %d / %d" % [c.lessons.size(), a.EXAM], 17, DIM)
+				progress_bar(826, 343, 370, 12, float(c.lessons.size()) / a.EXAM, AMBER)
 			else:
-				text(
-					598,
-					305,
-					"最佳   %s     %s" % [a.GRADES[c.licenses[a.route]], stamp(c.exam_times[a.route])],
-					22,
-					CYAN
-				)
-				text(598, 368, "每提升一档   +30 经验   +40 金币", 20)
-			text(598, 470, "车手等级  Lv.%d     经验  %d / 100" % [g.profile.rank_level(), c.xp % 100], 18, DIM)
+				pill(608, 282, 148, 28, "最佳评级  " + a.GRADES[c.licenses[a.route]], BLUE, SLOT, 14)
+				text(772, 302, "最佳用时  " + stamp(c.exam_times[a.route]), 19, INK)
+				text(608, 356, "驾照每提升一档，奖励 +30 经验 · +40 金币", 16, AMBER)
+			text(590, 448, "车手等级 Lv.%d" % g.profile.rank_level(), 16, AMBER)
+			progress_bar(720, 436, 420, 12, (c.xp % 100) / 100.0, BLUE)
+			text(1152, 448, "%d / 100" % (c.xp % 100), 15, DIM)
+			if page == "school":
+				frame(564, 502, 684, 114)
+				var chapter = g.Academy.new(g.Academy.CAREER + mini(2, c.career))
+				text(590, 538, "车手生涯  %d / 3  ·  %s" % [c.career, chapter.LESSONS[chapter.index]], 20, AMBER)
+				pill(1110, 518, 114, 26, "首通 +100 金", AMBER, SLOT, 13)
+				text(590, 578, chapter.hint(g.controls), 16, INK)
 		"home":
-			box(605, 44, 365, 48)
-			icon(6, Vector2(634, 68), 25, "车手等级")
-			text(655, 75, str(g.profile.rank_level()), 18, WHITE)
-			box(696, 63, 121, 10, Color("49695e"))
-			if c.xp % 100:
-				box(696, 63, 1.21 * (c.xp % 100), 10, CYAN)
-			if mouse_mode and Rect2(696, 50, 121, 36).has_point(pointer):
+			frame(594, 36, 388, 48)
+			icon(6, Vector2(624, 60), 24, "车手等级")
+			text(644, 66, "Lv.%d" % g.profile.rank_level(), 16, AMBER)
+			progress_bar(696, 54, 142, 12, (c.xp % 100) / 100.0, BLUE)
+			if mouse_mode and Rect2(696, 44, 142, 32).has_point(pointer):
 				tooltip = "经验 %d / 100" % (c.xp % 100)
-				anchor = Vector2(756, 68)
-			icon(2, Vector2(869, 68), 27, "课程进度")
-			text(894, 75, "%d / 7" % c.lessons.size(), 18, WHITE)
-			box(32, 579, 330, 79)
+				anchor = Vector2(767, 68)
+			draw_line(Vector2(856, 46), Vector2(856, 74), RULE, 1)
+			icon(2, Vector2(886, 60), 24, "课程进度")
+			text(908, 66, "%d / 7" % c.lessons.size(), 16, INK)
+			frame(32, 588, 332, 70)
+			pill(50, 598, 68, 22, "当前配置", AMBER, SLOT, 12)
 			text(
-				55,
-				610,
+				128,
+				615,
 				(
 					g.Session.MODES[c.mode]
-					+ "  /  "
+					+ " · "
 					+ g.Circuit.NAMES[
 						c.cup.route if c.mode == 5 and c.cup else (0 if c.mode == 5 else c.route)
 					]
-					+ ("（反向）" if c.reverse and c.mode != 5 else "")
+					+ ("(反向)" if c.reverse and c.mode != 5 else "")
 				),
-				23
+				17,
+				INK
 			)
 			var count: int = 8 if c.mode == 5 else (1 if c.mode == 4 else c.count)
 			text(
-				55,
-				640,
+				52,
+				642,
 				(
 					"%d 车  ·  %d 圈  ·  %s"
 					% [
@@ -626,18 +880,21 @@ func menus():
 						)
 					]
 				),
-				18,
-				CYAN
+				15,
+				BLUE
 			)
 		"setup":
 			var idx: int = c.cup.route if c.mode == 5 and c.cup else (0 if c.mode == 5 else c.route)
 			var track = g.get_track(idx, c.reverse and c.mode != g.Session.CUP)
-			box(647, 115, 585, 495)
-			text(680, 167, track.title() + "   /   %.2f km" % [track.length_m / 1000], 27)
-			minimap(track, Vector2(938, 340), 0.66, false)
+			frame(564, 102, 684, 514)
+			panel_header(564, 102, 684, track.title(), "%.2f km" % [track.length_m / 1000])
+			box(588, 190, 636, 300, SLOT, 8)
+			minimap(track, Vector2(906, 340), 0.62, false)
+			box(588, 504, 636, 90, PANEL, 6)
+			pill(606, 518, 92, 26, g.Session.MODES[c.mode], AMBER, SLOT, 14)
 			text(
-				939,
-				534,
+				714,
+				537,
 				[
 					"竞速集气，率先冲线获胜",
 					"拾取灵灯，使用道具争夺第一",
@@ -646,99 +903,54 @@ func menus():
 					"个人最佳   " + stamp(g.profile.best()),
 					"巡回杯   /   第 %d 站，共 3 站" % [idx + 1]
 				][c.mode],
-				20,
-				CYAN,
-				true
+				17,
+				BLUE
 			)
-			text(939, 573, "继续已保存的杯赛阵容" if c.mode == 5 and c.cup else "左右键调整，选择开始比赛进入发车区", 16, DIM, true)
+			text(606, 574, "继续已保存的杯赛阵容" if c.mode == 5 and c.cup else "左右键切换选项，点击开始比赛即可发车", 14, DIM)
 		"onboard":
-			box(607, 536, 600, 56)
-			text(907, 572, "输入昵称，选择车手与初始赛车", 20, GOLD, true)
+			frame(564, 526, 684, 128)
+			text(594, 562, "%s  ·  %s" % [g.Profile.DRIVERS[c.driver], g.Motor.MODELS[c.model].title], 20, AMBER)
+			text(594, 594, g.Motor.MODELS[c.model].description(), 16, BLUE)
+			text(594, 628, "点击上方输入框输入车手昵称，挑选初始搭档后选择完成创建", 14, DIM)
 		"garage":
-			box(625, 522, 607, 133)
-			for i in 8:
-				var pos := Vector2(673 + i * 72, 557)
-				if g.paint == i:
-					draw_arc(pos, 25, 0, TAU, 48, GOLD, 2, true)
-				var tint := Color(g.Session.COLORS[i])
-				draw_circle(pos, 21, GOLD, true, -1, true)
-				draw_circle(pos, 19, tint.darkened(0.45), true, -1, true)
-				draw_circle(pos + Vector2(0, -1), 17, tint, true, -1, true)
-				draw_arc(pos, 14, 3.6, 4.8, 16, tint.lightened(0.55), 3, true)
+			frame(564, 468, 684, 186)
+			var spec = g.Motor.MODELS[c.model]
 			var cost: int = g.garage_cost()
-			text(
-				650,
-				609,
-				(
-					g.Motor.MODELS[c.model].description()
-					+ "  /  "
-					+ ("已拥有" if cost == 0 else "需 %d 金币" % cost)
-				),
-				20,
-				GOLD
-			)
-			text(650, 638, "车型自动保存，车手、冠饰与涂装需装备或购买，组队赛使用队色", 16, DIM)
-		"guide", "profile":
-			box(564, 114, 668, 501)
-			if page == "guide":
-				var keys: Array = g.controls.keys.map(func(code): return OS.get_keycode_string(code))
-				for i in g.controls.pad_buttons.size():
-					keys.append(g.controls.pad_label(i))
-				for i in GUIDE.size():
-					text(593, 168 + 56 * i, GUIDE[i].format(keys), 19, CYAN if i % 3 == 0 else WHITE)
-			else:
-				var rate := "%.1f%%" % (100.0 * c.finishes / c.starts) if c.starts else "—"
-				icon(6, Vector2(632, 176), 74, "车手档案")
-				text(
-					690,
-					165,
-					"%s · %s · 等级 %d  经验 %d / 100" % [c.nickname, g.Profile.DRIVERS[c.driver], g.profile.rank_level(), c.xp % 100],
-					19,
-					GOLD
-				)
-				text(690, 201, "参赛 %d    完赛 %d    完赛率 %s" % [c.starts, c.finishes, rate], 19)
-				text(
-					600,
-					249,
-					"胜场 %d      冠军杯 %d      漂移 %d      小喷 %d" % [c.wins, c.cups, c.drifts, c.sprays],
-					20,
-					CYAN
-				)
-				draw_line(Vector2(596, 275), Vector2(1200, 275), GOLD, 1)
-				text(600, 315, "成就    ·    每项 40 金币", 20, GOLD)
-				for i in 5:
-					var y := 363 + i * 49
-					var earned: bool = i in c.medals
-					icon(13 if earned else 10, Vector2(617, y - 7), 27, "已达成" if earned else "未达成")
-					text(
-						648,
-						y,
-						["首次完赛", "累计小喷 5 次", "首次对战胜利", "累计漂移 50 次", "赢得巡回杯"][i],
-						19,
-						CYAN if earned else DIM
-					)
-				text(912, 315, "%s计时最佳  ·  %d 圈" % ["反向" if c.reverse else "正向", c.laps], 20, GOLD)
-				for i in g.Circuit.NAMES.size():
-					text(912, 345 + i * 29, g.Circuit.NAMES[i], 19)
-					text(1045, 345 + i * 29, stamp(g.profile.best(i)), 20, CYAN)
-				text(912, 519, "今日任务", 18, GOLD)
-				for i in g.Profile.QUESTS.size():
-					var q: Dictionary = g.Profile.QUESTS[i]
-					var prog: int = c.quest_prog[i]
-					var claimed: bool = i in c.quest_claimed
-					var status := "已领" if claimed else ("%d/%d" % [prog, q.goal])
-					text(912, 548 + i * 24, "%s (%s +%d)" % [q.title, status, q.reward], 15, DIM if claimed else CYAN)
-	var footer := roundi((get_viewport_rect().size.y - position.y - 54 * scale.y) / scale.y)
+			text(590, 500, "%s  ·  %s" % [spec.title, spec.description()], 18, AMBER)
+			pill(1108, 480, 114, 26, "已拥有" if cost == 0 else "需 %d 金币" % cost, BLUE if cost == 0 else AMBER, SLOT, 14)
+			divider(590, 1222, 514)
+			for i in 8:
+				var pos := Vector2(636 + i * 78, 550)
+				if g.paint == i:
+					draw_circle(pos, 26, Color(AMBER, 0.16), true, -1, true)
+					draw_arc(pos, 25, 0, TAU, 48, EMPHASIS, 2, true)
+				var tint := Color(g.Session.COLORS[i])
+				draw_circle(pos, 20, EDGE, true, -1, true)
+				draw_circle(pos, 18, tint.darkened(0.45), true, -1, true)
+				draw_circle(pos + Vector2(0, -1), 16, tint, true, -1, true)
+				draw_arc(pos, 13, 3.6, 4.8, 16, tint.lightened(0.55), 3, true)
+			stat_bar(590, 590, 210, "加速", clampf((spec.acceleration - 0.75) / 0.5, 0.2, 1.0), BLUE)
+			stat_bar(822, 590, 210, "转向", clampf((spec.steering - 0.75) / 0.5, 0.2, 1.0), AMBER)
+			pill(1054, 586, 168, 24, "涂装 · " + g.Profile.PAINTS[g.paint], AMBER, SLOT, 13)
+			text(590, 636, "车型自动保存，车手、冠饰与涂装需装备或购买，组队赛使用队色", 14, DIM)
+		"guide":
+			_draw_guide(g)
+		"profile":
+			_draw_profile(g, c)
+	var footer := roundi((get_viewport_rect().size.y - position.y - 52 * scale.y) / scale.y)
 	if g.controls.waiting >= 0:
-		box(430, footer, 420, 40)
-		text(640, footer + 27, "按键盘或手柄按键，Esc 或 B 取消", 17, DIM, true)
+		frame(430, footer, 420, 40)
+		text(640, footer + 26, "按键盘或手柄按键，Esc 或 B 取消", 16, EMPHASIS, true)
 	else:
 		var left := roundi(32 - position.x / scale.x)
-		box(left, footer, 330, 40)
+		frame(left, footer, 368, 40)
 		var labels := ["十字键", "A", "B"] if g.controls.pad else ["↑↓←→", "Enter", "Esc"]
+		var hints := ["选择/调整", "确认", "返回"]
+		var fx := left + 14.0
 		for i in 3:
-			icon([25, 13, 12][i], Vector2(left + 23 + 118 * i, footer + 20), 22, ["选择 / 修改", "确认", "返回"][i])
-			text(left + 41 + 118 * i, footer + 26, labels[i], 16, WHITE)
+			fx += keycap(fx, footer + 7, 26, labels[i], AMBER, 13) + 7
+			text(fx, footer + 25, hints[i], 14, INK)
+			fx += 78 if i == 0 else 48
 
 
 func driving():
@@ -753,121 +965,85 @@ func driving():
 		for i in 24:
 			var dir := speed_dirs[i]
 			var start := Vector2(640, 360) + dir * (0.73 + fposmod(r.elapsed * 2 + i * 0.13, 0.4))
-			draw_line(start, start + dir * 0.14, Color("b2ffe477"), 2, true)
+			draw_line(start, start + dir * 0.14, Color("d5f5ff99"), 2, true)
 	if g.flash_time > 0:
-		var hue := Color("ffb347") if g.cfg.colorblind and g.flash in ["来袭", "碰撞"] else (GOLD if g.flash in ["来袭", "碰撞"] else CYAN)
-		box(548, 540, 184, 43)
-		text(640, 570, g.flash, 22, Color(hue, minf(1, g.flash_time * 4)), true)
-	box(26, 26, 298, 108)
-	text(
-		43,
-		60,
-		r.track.title() + "   /   " + ("驾驶学院" if g.course else r.MODES[r.mode]),
-		19,
-		CYAN
-	)
-	text(43, 110, stamp(r.elapsed), 37)
-	box(332, 26, 97, 108, GOLD)
-	icon(0, Vector2(380, 53), 30, "圈数")
-	text(
-		380,
-		109,
-		str(d.laps.size() + 1) if r.mode == r.PRACTICE else "%d/%d" % [mini(r.goal, d.gates / 4 + 1), r.goal],
-		31,
-		INK,
-		true
-	)
-	if g.online.client:
-		box(440, 26, 260, 50)
-		text(
-			570,
-			60,
-			(
-				"同步延迟，等待更新"
-				if g.online.client.age > 0.5 and g.countdown <= 0
-				else ("排位赛" if g.online.client.ranked else "联机竞速")
-			),
-			19,
-			CYAN,
-			true
-		)
+		var hue := Color("924400") if g.cfg.colorblind and g.flash in ["来袭", "碰撞"] else (EMPHASIS if g.flash in ["来袭", "碰撞"] else BLUE)
+		pill(570, 578, 140, 32, g.flash, Color(hue, minf(1, g.flash_time * 4)), CLOUD, 17)
+	var lap := str(d.laps.size() + 1) if r.mode == r.PRACTICE else "%d/%d" % [mini(r.goal, d.gates / 4 + 1), r.goal]
+	var ranked: bool = r.drivers.size() > 1
+	var left := 112 if ranked else 32
+	frame(18, 18, left + 114, 62)
+	if ranked:
+		text(34, 60, str(r.order.find(d) + 1), 34, EMPHASIS)
+		text(58, 59, "/ %d" % r.drivers.size(), 15, DIM)
+		draw_line(Vector2(98, 28), Vector2(98, 68), RULE, 1)
+	text(left, 41, "圈数 " + lap, 14, BLUE)
+	text(left, 67, stamp(r.elapsed), 21, INK)
+	if g.countdown > 0:
+		var mode: String = "驾驶学院" if g.course else r.MODES[r.mode]
+		if g.online.client and g.online.client.ranked:
+			mode += " · 排位"
+		var banner: String = r.track.title() + " · " + mode
+		pill(18, 88, maxf(180.0, font.get_string_size(banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 28), 28, banner, INK, CLOUD, 14)
+	if g.online.client and g.online.client.age > 0.5 and g.countdown <= 0:
+		pill(540, 68, 200, 30, "同步延迟，等待更新", EMPHASIS, CLOUD, 15)
 	if r.mode == r.PRACTICE:
-		box(26, 148, 298, 212)
-		text(44, 181, "区段 %d    滑角 %+.1f°" % [d.gates % 4 + 1, rad_to_deg(m.slip)], 19, CYAN)
-		text(44, 216, "漂移 %.2f 秒   集气 %d%%" % [m.drift_age if m.drift else 0, m.charge * 100], 18)
-		text(44, 252, "小喷 %d 次   窗口 %.2f 秒" % [r.minis, m.mini_window], 18, GOLD)
-		text(44, 291, "完整圈最佳   " + stamp(d.fastest), 17)
-		text(44, 331, "F2 设起点    R 重跑    F1 调校", 16, DIM)
+		frame(18, 88, 248, 138)
+		text(34, 114, "区段 %d    滑角 %+.1f°" % [d.gates % 4 + 1, rad_to_deg(m.slip)], 15, BLUE)
+		text(34, 138, "漂移 %.2f 秒   集气 %d%%" % [m.drift_age if m.drift else 0, m.charge * 100], 15, INK)
+		text(34, 162, "小喷 %d 次   窗口 %.2f 秒" % [r.minis, m.mini_window], 15, AMBER)
+		text(34, 186, "完整圈最佳   " + stamp(d.fastest), 15, INK)
+		text(34, 210, "F2 设起点 · R 重跑 · F1 调校", 13, DIM)
 	elif g.course:
-		if g.lesson >= g.Academy.CAREER:
-			box(26, 143, 188, 63)
-			text(45, 186, "#%d / 8" % [r.order.find(d) + 1], 30, GOLD)
-		box(445, 26, 570, 96)
-		text(730, 62, g.Academy.LESSONS[g.lesson], 21, GOLD, true)
-		text(730, 100, g.course.hint(g.controls), 18, WHITE, true)
-	elif r.mode != r.TRIAL:
-		box(26, 143, 188, 63)
-		text(45, 186, "#%d  /  %d" % [r.order.find(d) + 1, r.drivers.size()], 30, GOLD)
-		if r.teams:
-			box(26, 212, 188, 42)
-			text(
-				43,
-				240,
-				(["◆ 红队", "● 蓝队"][d.id % 2] + "    /    当前车辆") if g.online.client else "◆ 红队   /   ● 蓝队",
-				16
-			)
-	else:
-		box(26, 143, 298, 78)
-		text(44, 173, "个人最佳   " + stamp(g.profile.best()), 17, CYAN)
-		text(44, 202, "最快单圈   " + stamp(d.fastest), 17)
+		frame(390, 18, 500, 58)
+		text(640, 42, g.Academy.LESSONS[g.lesson], 17, AMBER, true)
+		text(640, 64, g.course.hint(g.controls), 15, INK, true)
+	elif r.teams and g.countdown <= 0:
+		pill(18, 88, 92, 28, ["◆ 红队", "● 蓝队"][d.id % 2], AMBER if d.id % 2 == 0 else BLUE, CLOUD, 14)
+	elif r.mode == r.TRIAL and g.countdown <= 0:
+		frame(18, 88, 214, 76 if not r.ranked or (d.gates > 0 and d.gates <= r.comparison.size()) else 54)
+		text(32, 110, "个人最佳  " + stamp(g.profile.best()), 14, BLUE)
+		text(32, 131, "最快单圈  " + stamp(d.fastest), 14, INK)
 		if not r.ranked:
-			box(26, 228, 298, 42)
-			text(44, 256, "本局调校已变更，重开后计纪录", 16, GOLD)
+			text(32, 152, "已改调校，重开后计纪录", 13, AMBER)
 		elif d.gates > 0 and d.gates <= r.comparison.size():
 			var delta: float = d.splits.back() - r.comparison[d.gates - 1]
-			box(26, 228, 298, 42)
-			text(
-				44, 256, "分段 %d    %+.3f 秒" % [(d.gates - 1) % 4 + 1, delta], 18, CYAN if delta <= 0 else GOLD
-			)
-	box(1032, 26, 222, 216, Color("092c28ce"))
-	minimap(r.track, Vector2(1143, 134), 0.43, true)
+			text(32, 152, "分段 %d    %+.3f 秒" % [(d.gates - 1) % 4 + 1, delta], 14, BLUE if delta <= 0 else AMBER)
+	frame(1106, 16, 156, 148)
+	minimap(r.track, Vector2(1184, 90), 0.25, true)
 	if r.deadline - r.elapsed <= 20:
-		var y := 147 if g.course else 39
-		box(513, y, 254, 51)
-		text(640, y + 35, "比赛结束还剩  %.1f" % [r.deadline - r.elapsed], 22, GOLD, true)
-	box(26, 602, 293, 92)
+		pill(540, 86 if g.course else 34, 200, 32, "比赛结束还剩 %.1f" % [r.deadline - r.elapsed], EMPHASIS, CLOUD, 16)
 	if r.items:
-		for i in 2:
-			var pos := Vector2(74 + i * 138, 648)
-			box(pos.x - 31, 617, 62, 62, PANEL)
-			if i < d.inventory.size():
-				var item: int = d.inventory[i]
-				icon(16 + item, pos, 42, r.ITEMS[item])
-			else:
-				draw_arc(pos, 20, 0, TAU, 48, Color("64877a"), 2, true)
-			text(pos.x + 60, 655, g.controls.label(6 + i), 17, CYAN, true)
+		for i in d.inventory.size():
+			var pos := Vector2(46 + i * 96, 672)
+			draw_circle(pos, 28, CLOUD)
+			draw_arc(pos, 28, 0, TAU, 48, EDGE, 1.5, true)
+			var item: int = d.inventory[i]
+			icon(16 + item, pos, 28, r.ITEMS[item])
+			keycap(pos.x + 28, 660, 24, g.controls.label(6 + i), BLUE, 13)
 	else:
-		icon(16, Vector2(61, 633), 31, "氮气")
-		text(88, 639, g.controls.label(5), 18, CYAN)
+		frame(18, 646, 224, 58)
+		icon(16, Vector2(42, 675), 24, "氮气")
+		var kw := keycap(68, 656, 22, g.controls.label(5), BLUE, 12)
+		var tx := 68 + kw + 8
 		for i in 2:
-			box(193 + i * 44, 620, 37, 23, CYAN if i < m.tanks else Color("49695e"))
-		box(44, 657, 251, 16, Color("49695e"))
-		if m.charge > 0:
-			box(44, 657, 251 * m.charge, 16, CYAN)
-	box(1032, 605, 222, 89)
-	text(1052, 673, "%03d" % roundi(absf(m.speed) * 3.6), 57, CYAN if m.nitro else WHITE)
-	text(1175, 669, "km/h", 21, GOLD)
+			var filled: bool = i < m.tanks
+			box(tx + i * 32, 658, 26, 16, BLUE if filled else SLOT, 4, AMBER if filled else Color("87a8c0"))
+		progress_bar(68, 685, 158, 9, m.charge, BLUE)
+	frame(1096, 646, 166, 58)
+	text(1168, 691, "%03d" % roundi(absf(m.speed) * 3.6), 38, BLUE if m.nitro else INK, true)
+	text(1214, 690, "km/h", 14, AMBER)
 	var hint := ""
 	if g.countdown > 0:
-		hint = "联机竞速   /   等待统一发车" if g.online.client else "发车前最后 0.32 秒按油门，触发起步加速"
+		hint = "联机竞速 · 等待统一发车" if g.online.client else "发车前最后 0.32 秒按油门触发起步加速"
 	elif g.online.client and g.watch != g.online.client.slot:
-		hint = "观战  " + g.online.client.users[g.watch] + "   ← → 切换"
+		hint = "观战 " + g.online.client.users[g.watch] + "  ·  ← → 切换"
 	elif g.watch and not g.online.client:
-		hint = "已冲线    /    观战 " + r.NAMES[d.id] + "   ← → 切换"
+		hint = "观战 " + r.NAMES[d.id] + "  ·  ← → 切换"
 	elif m.forward().dot(r.track.tangent(m.distance)) * signf(m.speed) < -0.4:
-		hint = "逆行    /    " + g.controls.label(8) + " 复位"
+		hint = "逆行中  ·  按 " + g.controls.label(8) + " 复位"
 	elif d.alert > 0:
-		hint = "泡泡来袭！使用护盾"
+		hint = "泡泡来袭！请使用护盾"
 	elif d.slow > 0:
 		hint = "减速中"
 	elif d.unstable > 0:
@@ -885,53 +1061,44 @@ func driving():
 	elif m.mini:
 		hint = m.SPRAY_NAMES[m.spray] + "！"
 	elif m.drift:
-		hint = "漂移中    /    反打回正"
+		hint = "漂移中  ·  反打回正"
 	elif r.message_time > 0:
 		hint = r.message
 	elif d.shield > 0:
-		hint = "护盾   %.1f 秒" % d.shield
+		hint = "护盾剩余 %.1f 秒" % d.shield
 	elif m.nitro:
 		hint = "加速中！"
 	elif m.tanks:
-		hint = g.controls.label(5) + "   氮气加速"
+		hint = g.controls.label(5) + " 氮气加速"
 	elif d.inventory:
 		hint = r.HELP[d.inventory[0]]
 	if hint:
-		box(401, 643, 478, 51)
-		text(640, 677, hint, 19, GOLD, true)
-	else:
-		box(448, 648, 384, 46)
-		for i in 3:
-			icon([34, 15, 23][i], Vector2(476 + 128 * i, 671), 25, ["漂移", "复位", "暂停"][i])
-			text(
-				496 + 128 * i,
-				678,
-				[g.controls.label(4), g.controls.label(8), "Start" if g.controls.pad else "Esc"][i],
-				17,
-				WHITE
-			)
+		var hw := maxf(210.0, font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 36)
+		pill(640 - hw * 0.5, 666, hw, 34, hint, EMPHASIS, CLOUD, 15)
 	if g.online.client and g.online.client.frame < 0:
-		box(485, 145, 310, 65)
-		text(640, 187, "赛道加载    %d / %d" % [g.online.client.loaded, g.online.client.users.size()], 24, GOLD, true)
+		pill(540, 88, 200, 34, "赛道加载 %d / %d" % [g.online.client.loaded, g.online.client.users.size()], EMPHASIS, CLOUD, 16)
 	elif g.countdown > 0 or r.elapsed < 0.65:
-		box(565, 140, 150, 115)
-		text(640, 223, str(ceili(g.countdown)) if g.countdown > 0 else "GO", 65, GOLD, true)
+		var start := str(ceili(g.countdown)) if g.countdown > 0 else "GO"
+		var cy := 134 if g.course else 92
+		frame(574, cy - 44, 132, 58)
+		text(640, cy, start, 44, EMPHASIS, true, 0, title_font)
 
 
 func awards():
 	var scene = game.ceremony
-	box(414, 32, 452, 73)
-	icon(3, Vector2(462, 68), 49)
-	text(669, 79, scene.title, 27, GOLD, true)
+	frame(398, 26, 484, 72)
+	icon(3, Vector2(444, 62), 44)
+	text(668, 72, scene.title, 28, EMPHASIS, true, 0, title_font)
 	for i in scene.places.size():
 		var place = scene.places[i]
 		var x: float = [640, 330, 950][i]
-		box(x - 123, 540, 246, 50)
-		text(x - 90, 574, str(place.rank), 26, GOLD, true)
-		draw_string(font, Vector2(x - 57, 573), place.label, HORIZONTAL_ALIGNMENT_LEFT, 167, 21, CYAN)
-	box(534, 638, 212, 48)
-	icon(13, Vector2(570, 662), 27)
-	text(603, 670, "A  查看成绩" if game.controls.pad else "Enter  查看成绩", 18, GOLD)
+		frame(x - 130, 536, 260, 54)
+		var rcol: Color = [EMPHASIS, Color("455c77"), Color("90452e")][mini(2, place.rank - 1)]
+		pill(x - 116, 548, 36, 30, str(place.rank), rcol, SLOT, 17, rcol)
+		draw_string(font, Vector2(x - 68, 570), place.label, HORIZONTAL_ALIGNMENT_LEFT, 184, 19, INK)
+	frame(514, 636, 252, 46)
+	var kw := keycap(534, 646, 26, "A" if game.controls.pad else "Enter", AMBER, 14)
+	text(534 + kw + 14, 666, "查看比赛成绩", 16, INK)
 
 
 func results():
@@ -950,84 +1117,76 @@ func results():
 		var place := "未得分"
 		if player.rank:
 			place = ("并列" if player.tied else "") + ("冠军" if final and player.rank == 1 else "第 %d 名" % player.rank)
-		title = ("巡回杯总榜" if final else "第 %d 站积分榜" % (g.cfg.route + 1)) + "  " + place
+		title = ("巡回杯总榜" if final else "第 %d 站积分榜" % (g.cfg.route + 1)) + " · " + place
 		if final:
 			celebrate = player.rank == 1
 	if celebrate:
 		for i in 48:
 			var p := Vector2((i * 173) % 1280, fposmod(i * 93 + Time.get_ticks_msec() * 0.12, 720))
-			draw_line(p, p + Vector2(5, 10), GOLD if i % 2 else CYAN, 5)
-	box(55, 60, 714, 595)
-	text(87, 119, title, 36, GOLD)
-	text(
-		87,
-		163,
-		r.track.title() + "   /   " + r.MODES[r.mode] + "   /   %d 圈" % r.goal,
-		19,
-		CYAN
-	)
+			draw_line(p, p + Vector2(5, 10), AMBER if i % 2 else BLUE, 5)
+	frame(48, 50, 728, 608)
+	text(80, 106, title, 34, EMPHASIS, false, 0, title_font)
+	text(80, 142, r.track.title() + "   ·   " + r.MODES[r.mode] + "   ·   %d 圈" % r.goal, 16, BLUE)
+	divider(76, 748, 162)
 	if r.mode == r.TRIAL:
 		for i in me.laps.size():
-			text(
-				96,
-				237 + 58 * i,
-				"LAP   %d        " % [i + 1] + stamp(me.laps[i] - (me.laps[i - 1] if i else 0)),
-				23
-			)
-		text(96, 571, "总成绩   " + stamp(me.finish) + "      最佳   " + stamp(g.profile.best()), 22, GOLD)
+			var ly: int = 192 + i * 54
+			box(76, ly, 672, 44, PANEL, 6)
+			text(96, ly + 28, "第 %d 圈" % [i + 1], 17, AMBER)
+			text(230, ly + 28, stamp(me.laps[i] - (me.laps[i - 1] if i else 0)), 20, INK)
+		box(76, 540, 672, 54, CARD, 6, EDGE)
+		text(96, 574, "总成绩   " + stamp(me.finish) + "        个人最佳   " + stamp(g.profile.best()), 20, EMPHASIS)
 	elif r.mode == r.CUP:
-		icon(3, Vector2(694, 117), 72, "巡回杯")
+		icon(3, Vector2(716, 104), 60, "巡回杯")
+		box(76, 178, 672, 34, SLOT, 5)
 		for i in 6:
-			text([90, 176, 360, 460, 590, 680][i], 211, ["总排名", "车手", "本站名次", "本站用时", "得分", "总分"][i], 16, DIM)
+			text([92, 180, 362, 462, 592, 682][i], 200, ["总排名", "车手", "本站名次", "本站用时", "得分", "总分"][i], 14, DIM)
 		for i in g.profile.cup_table.size():
 			var row = g.profile.cup_table[i]
 			var d = r.drivers[row.id]
-			var y: int = 254 + 45 * i
-			var tint := GOLD if row.id == 0 else WHITE
+			var y: int = 250 + 44 * i
+			var tint := EMPHASIS if row.id == 0 else INK
 			if row.id == 0:
-				navigation_box(Rect2(76, y - 30, 672, 41), true, PANEL)
+				navigation_box(Rect2(76, y - 28, 672, 38), true, CARD)
+			elif i % 2 == 0:
+				box(76, y - 28, 672, 38, Color("ddecf9a0"), 5, Color("00000000"))
 			var nickname: String = g.cfg.nickname if row.id == 0 and g.cfg.nickname else r.NAMES[row.id]
-			text(90, y, (("并列 " if row.tied else "") + str(row.rank)) if row.rank else "—", 18, tint)
-			draw_string(font, Vector2(176, y), nickname, HORIZONTAL_ALIGNMENT_LEFT, 168, 18, tint)
-			text(392, y, str(row.place) if d.finish else "—", 18, tint, true)
-			text(460, y, stamp(d.finish) if d.finish else "DNF", 18, tint)
-			text(605, y, "+%d" % row.points, 18, tint, true)
-			text(696, y, str(row.total), 20, GOLD if row.rank == 1 else tint, true)
-		text(90, 623, "三站累计积分 · 同分并列", 17, CYAN)
+			text(92, y, (("并列 " if row.tied else "") + str(row.rank)) if row.rank else "—", 16, tint)
+			draw_string(font, Vector2(180, y), nickname, HORIZONTAL_ALIGNMENT_LEFT, 168, 16, tint)
+			text(392, y, str(row.place) if d.finish else "—", 16, tint, true)
+			text(462, y, stamp(d.finish) if d.finish else "DNF", 16, tint)
+			text(608, y, "+%d" % row.points, 16, BLUE if row.id == 0 else tint, true)
+			text(698, y, str(row.total), 18, EMPHASIS if row.rank == 1 else tint, true)
+		pill(76, 606, 224, 28, "三站累计积分 · 同分并列", BLUE, SLOT, 14)
 	else:
+		box(76, 178, 672, 34, SLOT, 5)
 		for i in 5:
-			text(
-				[90, 160, 289, 463, 633][i],
-				211,
-				["名次", "车手", "总用时", "最快圈", "差距"][i],
-				16,
-				DIM
-			)
+			text([92, 164, 294, 466, 636][i], 200, ["名次", "车手", "总用时", "最快圈", "差距"][i], 14, DIM)
 		for i in r.order.size():
 			var d = r.order[i]
-			var y: int = 254 + 45 * i
+			var y: int = 250 + 44 * i
 			if not d.id:
-				box(76, y - 30, 672, 41, PANEL)
-			var tint := GOLD if d.id == 0 else WHITE
-			text(92, y, str(i + 1), 18, tint)
+				navigation_box(Rect2(76, y - 28, 672, 38), true, CARD)
+			elif i % 2 == 0:
+				box(76, y - 28, 672, 38, Color("ddecf9a0"), 5, Color("00000000"))
+			var tint := EMPHASIS if d.id == 0 else INK
+			text(94, y, str(i + 1), 16, tint)
 			var name_str: String = g.cfg.nickname if d.id == 0 and not g.cfg.nickname.is_empty() else r.NAMES[d.id]
-			text(160, y, (("◆ " if d.id % 2 == 0 else "● ") if r.teams else "") + name_str, 18, tint)
-			text(289, y, stamp(d.finish) if d.finish else "DNF", 18, tint)
-			text(463, y, stamp(d.fastest), 18, tint)
-			text(633, y, "+%.2f" % [d.finish - r.order[0].finish] if d.finish else "—", 17, tint)
+			text(164, y, (("◆ " if d.id % 2 == 0 else "● ") if r.teams else "") + name_str, 16, tint)
+			text(294, y, stamp(d.finish) if d.finish else "DNF", 16, tint)
+			text(466, y, stamp(d.fastest), 16, tint)
+			text(636, y, "+%.2f" % [d.finish - r.order[0].finish] if d.finish else "—", 15, tint)
 		if r.mode == 2:
-			text(86, 623, "红队 %d 分     蓝队 %d 分" % r.scores(), 17, CYAN)
-	box(797, 60, 426, 595)
-	text(831, 123, "本局统计", 28)
-	text(831, 186, "漂移   %d      小喷   %d" % [r.drift_count, r.minis], 20, CYAN)
-	text(831, 234, "使用道具   %d" % r.uses, 20, DIM)
-	text(
-		831,
-		350,
-		"经验 +%d     Lv.%d   %d / 100" % [g.profile.last_xp, g.profile.rank_level(), g.cfg.xp % 100],
-		20,
-		CYAN
-	)
-	text(831, 295, "金币    +%d" % g.profile.last_reward, 29, GOLD)
+			pill(76, 606, 240, 28, "红队 %d 分   ·   蓝队 %d 分" % r.scores(), BLUE, SLOT, 14)
+	frame(796, 50, 436, 608)
+	panel_header(796, 50, 436, "本局统计")
+	box(820, 140, 388, 70, PANEL, 6)
+	text(840, 168, "漂移   %d          小喷   %d" % [r.drift_count, r.minis], 17, BLUE)
+	text(840, 196, "使用道具   %d" % r.uses, 15, DIM)
+	box(820, 224, 388, 126, PANEL, 6, EDGE)
+	icon(10, Vector2(854, 260), 30, "金币")
+	text(882, 268, "金币  +%d" % g.profile.last_reward, 25, EMPHASIS)
+	text(840, 304, "经验 +%d     Lv.%d   %d / 100" % [g.profile.last_xp, g.profile.rank_level(), g.cfg.xp % 100], 16, BLUE)
+	progress_bar(840, 320, 348, 10, (g.cfg.xp % 100) / 100.0, BLUE)
 	for i in g.rows.size():
-		button(i, 822, 409 + i * 60, 377)
+		button(i, 820, 386 + i * 58, 388)
