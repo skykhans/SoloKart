@@ -34,7 +34,7 @@ func run():
 	motion.position = game.hud.get_global_transform() * game.hud.buttons[4].get_center()
 	game._input(motion)
 	await capture("tooltip")
-	assert(game.hud.tooltip == "车库与涂装")
+	assert(game.hud.tooltip == "更换赛车、车手和涂装")
 	game.hud.mouse_mode = false
 	game.open("garage")
 	await capture("garage")
@@ -61,7 +61,7 @@ func run():
 			game._input(motion)
 			await RenderingServer.frame_post_draw
 			await RenderingServer.frame_post_draw
-			assert(game.hud.tooltip == "返回画面设置")
+			assert(game.hud.buttons.back().has_point(game.hud.pointer) and game.hud.tooltip.is_empty())
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
@@ -125,6 +125,15 @@ func run():
 			await capture("replay")
 			game.back()
 		game.open("home")
+	game.cfg.mode = game.Session.CUP
+	game.cfg.cup = {"route": 2, "scores": [16, 18, 12, 10, 8, 6, 4, 2], "laps": 3, "model": 2, "level": 1}
+	game.start()
+	for d in game.race.drivers:
+		d.finish = 96.32 + d.id * 1.26 if d.id < 7 else 0.0
+	game.profile.record(game.race)
+	game.open("result")
+	await capture("cup")
+	game.open("home")
 	root.size = Vector2i(1920, 1080)
 	game.cfg.mode = 1
 	game.start()

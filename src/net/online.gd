@@ -147,6 +147,8 @@ func activate(row: String):
 			disconnect_game()
 		"连接服务器":
 			host = field.text.strip_edges()
+			if host.is_empty():
+				host = "127.0.0.1"
 			client = Client.new()
 			client.outfit = game.profile.outfit()
 			client.connect_to(host, port, key_file)
@@ -289,19 +291,20 @@ func _physics_process(dt):
 		client.state != view
 		and not (client.state == "lobby" and view in ["board", "social", "team", "modes"])
 	):
-		if game.race:
-			game.preview()
 		menu(client.state)
+		if game.world and game.world.karts.size() != 1:
+			game.preview()
 
 
 func drive(dt: float, turn: float, gas: bool, brake: bool, shift: bool, nitro: bool):
 	var d = client.race.drivers[client.slot]
 	if d.finish:
 		return
+	d.car.automatic = game.cfg.auto
 	send_time -= dt
 	if send_time <= 0:
 		send_time += 1.0 / 60
-		client.drive(turn, int(gas) + 2 * int(brake) + 4 * int(shift) + 8 * int(nitro))
+		client.drive(turn, int(gas) + 2 * int(brake) + 4 * int(shift) + 8 * int(nitro) + 16 * int(d.car.automatic))
 	if client.countdown == 0:
 		d.car.tick(
 			dt,

@@ -167,6 +167,10 @@ func use_item(d: Driver):
 			d.tow = target.id
 			d.car.nitro = 2.8
 		4:
+			if target.alert > 0 or target.protection > 0 or target.safe > 0:
+				if d.id == 0:
+					speak("前车已被锁定或受保护")
+				return
 			target.alert = 0.78
 		5:
 			var hit := false
@@ -198,7 +202,7 @@ func update_items(dt: float):
 				continue
 			var pool: Array = [1, 2, 2, 5, 0] if order[0] == d else [0, 1, 2, 3, 4, 5]
 			if order.find(d) >= drivers.size() / 2.0:
-				pool = [0, 0, 1, 3, 3, 4, 5]
+				pool = [0, 0, 1, 3, 3, 4, 5] if ahead(d) else [0, 0, 1]
 			d.inventory.append(pool[rng.randi_range(0, pool.size() - 1)])
 			d.pickup = 0.5
 			box.timer = 3.0
@@ -217,6 +221,59 @@ func update_items(dt: float):
 				break
 
 
+func avoid_traps(d: Driver, lane: float) -> float:
+	var m := d.car
+	var nearest := 12.0 + 8.0 * level
+	var result := lane
+	for trap in traps.values():
+		if not enemy(trap.owner, d) or absf(trap.height - m.altitude) > 3:
+			continue
+		var gap := m.forward().dot(trap.pos - m.pos)
+		if gap <= 0 or gap >= nearest:
+			continue
+		var offset := m.forward().cross(trap.pos - m.pos)
+		if absf(offset) < 3:
+			nearest = gap
+			result = -5.0 if offset >= 0 else 5.0
+	return result
+
+
+func choose_item(d: Driver, straight: bool):
+	var slot := -1
+	var priority := 0
+	for i in d.inventory.size():
+		var score := 0
+		match d.inventory[i]:
+			0:
+				if straight and not d.car.nitro:
+					score = 3
+			1:
+				if d.shield <= 0 and d.protection <= 0:
+					score = 10 if d.alert > 0 else (1 if d.inventory.size() == 2 else 0)
+			2, 5:
+				for other in drivers:
+					if not enemy(d, other):
+						continue
+					var gap := d.car.distance - other.car.distance
+					if d.inventory[i] == 2 and gap > 0 and gap < 36:
+						score = 2
+					elif d.inventory[i] == 5 and d.car.pos.distance_squared_to(other.car.pos) < 576:
+						score = 4
+			3, 4:
+				var target := ahead(d)
+				if target and d.inventory[i] == 3 and straight and not d.car.nitro:
+					score = 3
+				elif target and d.inventory[i] == 4 and target.alert <= 0 and target.protection <= 0 and target.safe <= 0:
+					score = 5
+		if score > priority:
+			slot = i
+			priority = score
+	if slot >= 0:
+		if slot == 1:
+			d.inventory.reverse()
+		use_item(d)
+
+
 func drive_ai(d: Driver, dt: float):
 	var m = d.car
 	d.decision -= dt
@@ -232,6 +289,8 @@ func drive_ai(d: Driver, dt: float):
 			var side := m.forward().cross(other.car.pos - m.pos)
 			if absf(side) < 2.7:
 				lane = clampf(d.lane + (-3.3 if side >= 0 else 3.3), -5, 5)
+		if items and traps and d.shield <= 0 and not m.airborne:
+			lane = avoid_traps(d, lane)
 		d.lane = move_toward(d.lane, lane, d.decision * 5.0)
 		var target: Vector2 = track.sample_at(m.distance + maxf(9, m.speed * 0.43), d.lane) - m.pos
 		var error := m.forward().angle_to(target)
@@ -242,10 +301,7 @@ func drive_ai(d: Driver, dt: float):
 			and (level > 0 or absf(error) > 0.34)
 		)
 		if items and d.inventory.size() and d.item_delay <= 0:
-			if d.inventory[0] in [3, 4] and not ahead(d) and d.inventory.size() == 2:
-				d.inventory.reverse()
-			if d.inventory[0] != 0 or absf(error) < 0.19:
-				use_item(d)
+			choose_item(d, absf(error) < 0.19)
 	var limit: float = [34.5, 40.5, 46.0][level] - d.id * 0.31
 	var gas: bool = m.speed < limit and (m.mini_window == 0 or not m.throttle_last)
 	if elapsed < d.id * 0.065:
@@ -356,6 +412,7 @@ func tick(
 			m.nitro = 0
 		if controls:
 			var c = controls[d.id]
+			m.automatic = bool(c.flags & 16)
 			m.tick(
 				dt,
 				track,
@@ -369,13 +426,12 @@ func tick(
 			drive_ai(d, dt)
 		else:
 			var sliding := m.drift
-			var spraying := m.mini
 			m.tick(
 				dt, track, turn * (0.58 if d.unstable > 0 else 1.0), gas, brake, shift, nitro and not items
 			)
 			if not sliding and m.drift:
 				drift_count += 1
-			if not spraying and m.mini:
+			if m.sprayed:
 				minis += 1
 		if items:
 			m.charge = 0
@@ -386,6 +442,15 @@ func tick(
 	for i in drivers.size():
 		for j in range(i):
 			separate(drivers[i], drivers[j])
+	sort_order()
+	if items:
+		update_items(dt)
+	done = elapsed >= deadline or order.back().finish > 0
+	if replay:
+		replay.capture(self)
+
+
+func sort_order():
 	for i in range(1, order.size()):
 		var key_d := order[i]
 		var j := i - 1
@@ -393,11 +458,6 @@ func tick(
 			order[j + 1] = order[j]
 			j -= 1
 		order[j + 1] = key_d
-	if items:
-		update_items(dt)
-	done = elapsed >= deadline or order.back().finish > 0
-	if replay:
-		replay.capture(self)
 
 
 func in_front(a: Driver, b: Driver) -> bool:

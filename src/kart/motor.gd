@@ -25,6 +25,13 @@ var counter_time := 0.0
 var charge := 0.0
 var tanks := 0
 var mini_window := 0.0
+enum Spray { NORMAL, CUT, DOUBLE, AIR, LAND, CHAIN }
+const SPRAY_NAMES := ["小喷", "断位喷", "双喷", "空喷", "落地喷", "连喷"]
+var spray := Spray.NORMAL
+var follow_up := 0.0
+var cut := false
+var chained := false
+var sprayed := false
 var mini := 0.0
 var nitro := 0.0
 var wall := 0.0
@@ -55,10 +62,19 @@ func recover(track):
 	cancel_slide()
 
 
+func clear_windows():
+	mini_window = 0
+	follow_up = 0
+	cut = false
+	chained = false
+
+
 func cancel_slide():
+	sprayed = false
+	spray = Spray.NORMAL
 	drift = 0
 	slip = 0
-	mini_window = 0
+	clear_windows()
 	mini = 0
 	nitro = 0
 	pad = 0
@@ -69,6 +85,8 @@ func forward() -> Vector2:
 
 
 func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, boost: bool):
+	sprayed = false
+	follow_up = maxf(0, follow_up - dt)
 	landing = maxf(0, landing - dt)
 	pad = maxf(0, pad - dt)
 	wall = maxf(0, wall - dt)
@@ -94,17 +112,36 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 		drift = int(signf(turn))
 		drift_age = 0
 		counter_time = 0
-		mini_window = 0
+		clear_windows()
+		chained = mini > 0 and spray in [Spray.NORMAL, Spray.CUT, Spray.DOUBLE, Spray.CHAIN]
 	if drift:
 		drift_age += dt
 		counter_time = counter_time + dt if turn * drift < -0.4 else 0.0
 		if speed < 10 or counter_time * tune[3] >= 0.105 or (not shift and drift_age >= 0.24):
 			if speed > 12 and drift_age >= 0.23:
 				mini_window = 0.62
+				cut = counter_time * tune[3] >= 0.105
 			drift = 0
-	if mini_window > 0 and gas and not brake and (automatic or not throttle_last):
-		mini = 0.56
-		mini_window = 0
+	if gas and not brake and (automatic or not throttle_last):
+		if mini_window > 0:
+			sprayed = true
+			if airborne:
+				spray = Spray.AIR
+			elif landing > 0:
+				spray = Spray.LAND
+			elif chained:
+				spray = Spray.CHAIN
+			else:
+				spray = Spray.CUT if cut else Spray.NORMAL
+			if cut and not automatic:
+				follow_up = 0.46
+			mini = 0.68 if chained else 0.56
+			mini_window = 0
+		elif follow_up > 0 and follow_up <= 0.31:
+			sprayed = true
+			spray = Spray.DOUBLE
+			mini = 0.62
+			follow_up = 0
 	throttle_last = gas
 	nitro_last = boost
 	# Travel heading controls the racing line. The chassis yaws into the slide.
@@ -133,7 +170,10 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 	if speed < 36:
 		acceleration *= spec.acceleration
 	if airborne:
-		speed = move_toward(speed, 0, dt * 0.55)
+		if mini and spray == Spray.AIR and speed < 54:
+			speed = move_toward(speed, 54, dt * 15)
+		else:
+			speed = move_toward(speed, 0, dt * 0.55)
 	elif brake:
 		speed = move_toward(speed, -10, dt * (30 if speed > 0 else 7))
 	elif gas or nitro or mini or pad:
@@ -194,7 +234,8 @@ func update_ground(track, previous: float, dt: float):
 			vertical_speed = speed * track.terrain.incline
 			altitude = track.height(track.lip)
 			drift = 0
-			mini_window = 0
+			clear_windows()
+			mini_window = 0.42
 	if airborne:
 		vertical_speed -= 18.0 * dt
 		altitude += vertical_speed * dt
@@ -203,6 +244,7 @@ func update_ground(track, previous: float, dt: float):
 			return
 		airborne = false
 		landing = 0.22
+		mini_window = landing if not wall and speed > 12 else 0.0
 		vertical_speed = 0
 	altitude = floor_y
 	var slope: float = track.grade(distance) * forward().dot(track.tangent(distance))

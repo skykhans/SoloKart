@@ -170,7 +170,14 @@ func receive(id: int, msg: Array):
 			offsets.fill(Vector2.ZERO)
 			state = "racing"
 		"state":
-			if state != "racing" or msg[1] != serial or msg[2][0] <= frame:
+			if (
+				state != "racing"
+				or msg.size() < 3
+				or msg[1] != serial
+				or not msg[2] is PackedFloat32Array
+				or msg[2].size() < 4 + race.drivers.size() * (Room.FIELDS.size() + 6)
+				or msg[2][0] <= frame
+			):
 				return
 			var values: PackedFloat32Array = msg[2]
 			frame = int(values[0])
@@ -185,6 +192,7 @@ func receive(id: int, msg: Array):
 			if not local.finish and countdown == 0:
 				for sample in pending_inputs:
 					var flags: int = sample[2]
+					local.car.automatic = bool(flags & 16)
 					for i in 2:
 						local.car.tick(
 							1.0 / 120,

@@ -1,6 +1,6 @@
 extends RefCounted
 const PORT := 29472
-const PROTOCOL := "SK12-7"
+const PROTOCOL := "SK13-1"
 const RANKED := 4
 const MATCH_SIZE := [2, 2, 4, 4, 2]
 var peer := ENetMultiplayerPeer.new()

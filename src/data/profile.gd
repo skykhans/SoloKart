@@ -92,7 +92,8 @@ var read_only := false
 var last_reward := 0
 var last_xp := 0
 var new_best := false
-var cup_totals := []
+var cup_table := []
+var cup_player := {}
 var path := "user://practice.cfg"
 
 
@@ -225,7 +226,7 @@ func save():
 
 func key(route: int = data.route, rev: bool = data.reverse) -> String:
 	var parts := PackedStringArray(
-		["physics2", str(route), str(data.laps), str(data.model), str(int(data.auto))]
+		["physics3", str(route), str(data.laps), str(data.model), str(int(data.auto))]
 	)
 	if rev:
 		parts.append("rev")
@@ -297,30 +298,41 @@ func record_course(course, time: float):
 	award(xp, coins)
 
 
+func record_cup(race):
+	var totals: Array = data.cup.get("scores", [0, 0, 0, 0, 0, 0, 0, 0])
+	for i in race.order.size():
+		var d = race.order[i]
+		var points: int = race.SCORE[i] if d.finish else 0
+		totals[d.id] += points
+		cup_table.append({"id": d.id, "place": i + 1, "points": points, "total": totals[d.id]})
+	cup_table.sort_custom(func(a, b): return a.total > b.total if a.total != b.total else a.id < b.id)
+	var scores := cup_table.map(func(row): return row.total)
+	for row in cup_table:
+		row.rank = scores.find(row.total) + 1 if row.total else 0
+		row.tied = scores.count(row.total) > 1
+		if row.id == 0:
+			cup_player = row
+	if data.route == 2:
+		if cup_player.rank == 1:
+			data.cups += 1
+			last_reward += 150
+		data.cup = {}
+	else:
+		data.cup = {
+			"route": data.route + 1, "scores": totals, "laps": data.laps, "level": data.level, "model": data.model
+		}
+
+
 func record(race):
 	var me = race.drivers[0]
 	new_best = false
 	last_reward = 0
-	cup_totals.clear()
+	cup_table.clear()
+	cup_player = {}
 	if race.mode == race.CUP:
-		cup_totals = data.cup.get("scores", [0, 0, 0, 0, 0, 0, 0, 0]).duplicate()
-		for i in race.order.size():
-			if race.order[i].finish:
-				cup_totals[race.order[i].id] += race.SCORE[i]
-		if data.route == 2:
-			if cup_totals[0] > 0 and cup_totals[0] == cup_totals.max():
-				data.cups += 1
-				last_reward += 150
-			data.cup = {}
-		else:
-			data.cup = {
-				"route": data.route + 1,
-				"scores": cup_totals.duplicate(),
-				"laps": data.laps,
-				"level": data.level,
-				"model": data.model
-			}
-	if me.finish and (race.mode != race.TRIAL or race.ranked):
+		record_cup(race)
+	var finished: bool = me.finish > 0 and (race.mode != race.TRIAL or race.ranked)
+	if finished:
 		refresh_quests()
 		data.finishes += 1
 		data.drifts += race.drift_count
@@ -340,7 +352,8 @@ func record(race):
 			if race.winner() == 0:
 				data.wins += 1
 				last_reward += 30
-		var achieved := [true, data.sprays >= 5, data.wins >= 1, data.drifts >= 50, data.cups > 0]
+	if finished or last_reward > 0:
+		var achieved := [data.finishes > 0, data.sprays >= 5, data.wins >= 1, data.drifts >= 50, data.cups > 0]
 		for i in achieved.size():
 			if achieved[i] and not data.medals.has(i):
 				data.medals.append(i)

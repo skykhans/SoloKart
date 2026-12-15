@@ -124,6 +124,8 @@ func queue_for(id: String) -> int:
 
 func offer(room: Room):
 	for id in room.users:
+		if not online.has(id):
+			continue
 		send(
 			online[id],
 			[
@@ -154,6 +156,8 @@ func cancel(room: Room, reason: String):
 
 
 func lobby(id: String, notice := ""):
+	if not online.has(id):
+		return
 	var listings := []
 	for r in rooms.values():
 		if not r.race and not r.matched and not r.hidden and r.users.size() < 8:
@@ -167,7 +171,7 @@ func lobby(id: String, notice := ""):
 
 func refresh(room: Room):
 	for id in room.users:
-		if reports.has(id):
+		if reports.has(id) or not online.has(id):
 			continue
 		send(online[id], ["room", room.code, room.route, room.users, room.ready, room.rules()])
 
@@ -199,7 +203,7 @@ func launch(room: Room):
 	serial += 1
 	if not tracks[room.route]:
 		tracks[room.route] = Circuit.new(room.route)
-	room.outfits = room.users.map(func(id): return outfits[id])
+	room.outfits = room.users.map(func(id): return outfits.get(id, Vector4i.ZERO))
 	room.begin(tracks[room.route], serial)
 	for id in room.users:
 		begin_for(id, room)
@@ -219,7 +223,10 @@ func clear_invitations(id: String):
 
 func related(id: String, other: String) -> bool:
 	var p = league.players[id]
-	return other != id and (other in p.friends or (p.team != "" and league.players[other].team == p.team))
+	var q = league.players[other]
+	if other in p.get("blocked", []) or id in q.get("blocked", []):
+		return false
+	return other != id and (other in p.friends or (p.team != "" and q.team == p.team))
 
 
 func status(id: String) -> String:
@@ -236,9 +243,11 @@ func status(id: String) -> String:
 
 
 func contacts(id: String, notice := ""):
+	if not online.has(id):
+		return
 	var p = league.players[id]
 	var list := {}
-	for other in p.friends + p.requests + p.invites:
+	for other in p.friends + p.requests + p.invites + p.get("blocked", []):
 		list[other] = []
 	if p.team:
 		for other in league.players:
@@ -252,6 +261,8 @@ func contacts(id: String, notice := ""):
 			tags.append("好友申请")
 		if other in p.invites:
 			tags.append("入队邀请")
+		if other in p.get("blocked", []):
+			tags.append("已屏蔽")
 		if p.team and league.players[other].team == p.team:
 			tags.append("队长" if other == p.team else "队友")
 		list[other] = [status(other) if related(id, other) else "", tags]
@@ -346,7 +357,7 @@ func receive(client: int, msg: Array):
 		if action == "chat" and not arg.is_empty():
 			var text := arg.left(40)
 			for peer_id in room.users:
-				if id not in league.players[peer_id].get("blocked", []):
+				if online.has(peer_id) and id not in league.players[peer_id].get("blocked", []):
 					send(online[peer_id], ["chat", id, text])
 			return
 		if action == "ready":
@@ -437,11 +448,11 @@ func receive(client: int, msg: Array):
 			send(client, ["standings", league.standings(id, msg[1], msg[2], msg[3])])
 		"refresh":
 			lobby(id)
-		"friend", "remove", "found", "leave_team", "invite", "accept", "kick":
+		"friend", "remove", "found", "leave_team", "invite", "accept", "kick", "block", "report":
 			var result := league.social(id, action, arg)
 			lobby(id, result)
 			contacts(id, result)
-			if online.has(arg) and not membership.has(arg) and not reports.has(arg):
+			if action != "report" and online.has(arg) and not membership.has(arg) and not reports.has(arg):
 				lobby(arg)
 				contacts(arg)
 

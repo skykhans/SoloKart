@@ -900,7 +900,6 @@ func _physics_process(dt):
 	var wall := m.wall
 	var air := m.airborne
 	var boost := m.nitro
-	var mini_before := m.mini
 	var alert := me.alert
 	var finished := me.finish
 	var gates := me.gates
@@ -917,7 +916,7 @@ func _physics_process(dt):
 		feedback("落地")
 	elif m.nitro and not boost:
 		feedback("氮气")
-	elif m.mini and not mini_before:
+	elif m.sprayed:
 		feedback("小喷")
 	if me.gates > gates and me.gates % 4 == 0:
 		if race.mode != Session.PRACTICE and me.gates == 4 * (race.goal - 1):

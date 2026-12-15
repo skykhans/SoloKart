@@ -52,6 +52,31 @@ func finish():
 	check(coins == game.cfg.coins, "repeat reward")
 
 
+func check_cup_scores():
+	var profile = game.profile
+	var race = game.race
+	var before = game.cfg.finishes
+	game.cfg.cups = 0
+	game.cfg.medals.erase(4)
+	for d in race.drivers:
+		d.finish = 0.0
+	game.cfg.cup = {"scores": [20, 16, 12, 10, 8, 6, 4, 2]}
+	profile.record(race)
+	check(profile.last_reward == 190 and profile.last_xp == 0 and 4 in game.cfg.medals, "champion despite final DNF")
+	check(game.cfg.finishes == before and game.cfg.cups == 1, "no DNF finish credit")
+	profile.record(race)
+	check(profile.cup_player.rank == 0 and profile.last_reward == 0, "all zero scores")
+	for d in race.drivers:
+		d.finish = 91.0 + d.id
+	game.cfg.cup = {"scores": [16, 18, 12, 10, 8, 6, 4, 2]}
+	profile.record(race)
+	check(profile.cup_player.tied and game.cfg.cups == 2, "shared title")
+	check(profile.cup_table[1].rank == 1 and profile.cup_table[2].rank == 3, "competition ranking")
+	game.cfg.cup = {"scores": [12, 20, 16, 10, 8, 6, 4, 2]}
+	profile.record(race)
+	check(profile.cup_player.rank == 2 and game.cfg.cups == 2, "stage win without title")
+
+
 func run():
 	make_game()
 	await process_frame
@@ -121,6 +146,11 @@ func run():
 		elif i == 1:
 			choose("下一站")
 	check(game.cfg.cups == 1 and not game.cfg.cup, "cup save")
+	var reward_balance = game.cfg.coins
+	choose("观看回放")
+	game.back()
+	check(game.cfg.coins == reward_balance and game.cfg.cups == 1, "cup replay reward")
+	check_cup_scores()
 	choose("返回大厅")
 	choose("车库与涂装")
 	for i in 4:

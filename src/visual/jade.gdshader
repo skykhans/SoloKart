@@ -31,10 +31,15 @@ void fragment() {
         base *= 1.0 + 0.25*sin(strand) / (1.0 + fwidth(strand));
         float sheen = pow(max(0.0, 1.0 - abs(n.y - 0.45)), 8.0);
         EMISSION = vec3(0.13, 0.09, 0.065) * (rim + sheen * fill);
+    } else if (UV.x < 0.56) {
+        float brocade = sin(local_pos.x * 38.0 + sin(local_pos.y * 26.0)) * cos(local_pos.z * 38.0);
+        base *= 0.94 + 0.08 * brocade;
+        float silk = pow(rim, 1.4) * (0.35 + 0.65 * fill);
+        EMISSION = base * (0.04 + 0.18 * silk);
     } else if (abs(UV.x - 0.62) < 0.01) {
-        float cheek = length((vec2(abs(local_pos.x), local_pos.y) - vec2(0.21, -0.12)) * vec2(8.0, 13.0));
-        base *= mix(vec3(1.0, 0.86, 0.82), vec3(1.0), smoothstep(0.0, 1.0, cheek));
-        EMISSION = base * vec3(1.0, 0.88, 0.77) * (0.23 + 0.28 * fill);
+        float cel = smoothstep(0.08, 0.55, fill);
+        base *= mix(vec3(0.86, 0.72, 0.68), vec3(1.02, 0.99, 0.97), cel);
+        EMISSION = base * (0.07 + 0.10 * rim + 0.08 * cel);
     }
     ALBEDO = base;
 }

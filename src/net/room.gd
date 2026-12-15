@@ -12,6 +12,11 @@ const FIELDS := [
 	"charge",
 	"tanks",
 	"mini_window",
+	"spray",
+	"automatic",
+	"follow_up",
+	"cut",
+	"chained",
 	"mini",
 	"nitro",
 	"wall",
@@ -71,6 +76,7 @@ func begin(track, number: int):
 	countdown = 3.0
 	race = create_race(track, mode, laps, users.size())
 	ready.clear()
+	inputs.clear()
 	loading = 15
 	for i in users.size():
 		inputs.append({"seq": -1, "turn": 0.0, "flags": 0, "age": 0.0})
@@ -106,19 +112,31 @@ func snapshot() -> PackedFloat32Array:
 	var values := PackedFloat32Array([frame, countdown, race.elapsed, race.deadline])
 	for d in race.drivers:
 		var m = d.car
-		values.append_array([m.pos.x, m.pos.y, d.finish, d.gates, d.safe, inputs[d.id].seq])
+		values.append(m.pos.x)
+		values.append(m.pos.y)
+		values.append(d.finish)
+		values.append(d.gates)
+		values.append(d.safe)
+		values.append(inputs[d.id].seq)
 		for field in FIELDS:
 			values.append(float(m.get(field)))
 	if race.items:
 		for d in race.drivers:
-			values.append_array([d.shield, d.alert, d.unstable, d.slow, d.inventory.size()])
+			values.append(d.shield)
+			values.append(d.alert)
+			values.append(d.unstable)
+			values.append(d.slow)
+			values.append(d.inventory.size())
 			for item in d.inventory:
 				values.append(item)
 		for box in race.boxes:
 			values.append(box.timer)
 		for id in race.traps:
 			var t = race.traps[id]
-			values.append_array([id, t.pos.x, t.pos.y, t.height])
+			values.append(id)
+			values.append(t.pos.x)
+			values.append(t.pos.y)
+			values.append(t.height)
 	return values
 
 
@@ -136,7 +154,7 @@ static func apply(r, values: PackedFloat32Array):
 		for field in FIELDS:
 			m.set(field, type_convert(values[offset], typeof(m.get(field))))
 			offset += 1
-	r.order.sort_custom(r.in_front)
+	r.sort_order()
 	if r.items:
 		for d in r.drivers:
 			d.shield = values[offset]

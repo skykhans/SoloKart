@@ -1,4 +1,4 @@
-param([string]$Godot = "Godot_v4.7.2-stable_win64_console.exe")
+﻿param([string]$Godot = "Godot_v4.7.2-stable_win64_console.exe")
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $version = & $Godot --version
@@ -28,6 +28,7 @@ Invoke-KartCheck 'replay' @('--script','tests/replay.gd','--quit-after','60') 'R
 Invoke-KartCheck 'flow' @('--script','tests/flow.gd','--quit-after','120') 'FLOW PASS'
 Invoke-KartCheck 'academy' @('--script','tests/academy.gd','--quit-after','60') 'ACADEMY PASS'
 Invoke-KartCheck 'visual' @('--script','tests/visual.gd','--quit-after','30') 'VISUAL PASS'
+Invoke-KartCheck 'driver_rig' @('--script','tests/driver_rig.gd','--quit-after','30') 'DRIVER RIG PASS'
 Invoke-KartCheck 'online' @('--script','tests/online.gd','--quit-after','10') 'ONLINE PASS'
 Invoke-KartCheck 'lobby' @('--script','tests/lobby.gd','--quit-after','60') 'LOBBY PASS'
 Invoke-KartCheck 'performance' @('--script','tests/performance.gd','--quit-after','60') 'PERFORMANCE PASS'

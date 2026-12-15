@@ -41,13 +41,13 @@ func run():
 		motion.position = game.hud.get_global_transform() * game.hud.buttons[i].get_center()
 		game._input(motion)
 		await process_frame
-		assert(game.hud.tooltip == game.rows[i])
+		assert(game.hud.tooltip == game.hud.HOME_HINTS[i] and game.hud.tooltip != game.rows[i])
 	key(KEY_DOWN)
 	key(KEY_DOWN, false)
 	joy(JOY_BUTTON_DPAD_RIGHT, true)
 	joy(JOY_BUTTON_DPAD_RIGHT, false)
 	await process_frame
-	assert(game.cursor == 2 and game.hud.tooltip == "驾驶学院")
+	assert(game.cursor == 2 and game.hud.tooltip == game.hud.HOME_HINTS[2])
 	game.hud.focus_until = 0
 	await process_frame
 	assert(game.hud.tooltip.is_empty())

@@ -1,6 +1,7 @@
 extends "res://src/visual/geometry.gd"
 
 const MODELS = preload("res://src/kart/motor.gd").MODELS
+const DriverRig = preload("res://src/kart/driver_rig.gd")
 const RUBBER := "101627"
 const STEEL := "916135"
 const ICE := "97ead3"
@@ -10,10 +11,15 @@ var chassis := Node3D.new()
 var locks := MeshInstance3D.new()
 var head := Node3D.new()
 var yoke := Node3D.new()
+var grip_left := Marker3D.new()
+var grip_right := Marker3D.new()
+var rig: DriverRig
 var fire := Node3D.new()
 var wheels: Array[Node3D] = []
 var hubs: Array[Node3D] = []
 var arms: Array[MeshInstance3D] = []
+var forearms: Array[MeshInstance3D] = []
+var gloves: Array[MeshInstance3D] = []
 var smoke := []
 var shield: MeshInstance3D
 var spin := 0.0
@@ -40,20 +46,36 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 		material(tint).roughness = 0.25
 	material(DRIVER_HAIR[driver]).roughness = 0.39
 	material(DRIVER_GEM[driver]).roughness = 0.25
-	material("ffd0a4").roughness = 0.62
+	material("f4c7a1").roughness = 0.62
+	material("4a3225").roughness = 0.78
+	material("241c1a").roughness = 0.78
 	add_child(chassis)
 	chassis.add_child(fire)
 	fire.position.z = 1.61
 	fire.visible = false
 	build_shell(model, paint)
-	build_driver(helmet, paint, driver)
+	var use_rig := DriverRig.available(driver)
+	if use_rig:
+		build_yoke()
+		chassis.add_child(head)
+		head.add_child(locks)
+		locks.mesh = mesh_for("box" if helmet == 0 else "ball")
+		locks.visible = false
+		var scene := load(DriverRig.driver_path(driver)) as PackedScene
+		if scene:
+			rig = DriverRig.new()
+			chassis.add_child(rig)
+			rig.setup_from_scene(scene.instantiate(), driver, helmet, paint, ghost)
+		combine(chassis, "shell_%d_%s" % [model, paint], [], finish)
+	else:
+		build_driver(helmet, paint, driver)
+		combine(chassis, "body_%d_%s_%d" % [model, paint, driver], arms + forearms + gloves, finish)
+		combine(head, "head_%d_%d" % [helmet, driver], [locks], finish)
 	for side in [-1, 1]:
 		for axle in [-1, 1]:
 			build_wheel(side, axle, model)
 		if not ghost:
 			smoke.append(particles(Vector3(side * 0.92, 0.15, 1.04), false))
-	combine(chassis, "body_%d_%s_%d" % [model, paint, driver], arms, finish)
-	combine(head, "head_%d_%d" % [helmet, driver], [locks], finish)
 	combine(yoke, "steering", [], finish)
 	combine(fire, "boost", [], finish)
 	for i in wheels.size():
@@ -453,30 +475,48 @@ func make_shape(kind: String) -> PrimitiveMesh:
 	return super.make_shape(kind)
 
 
+func cloth_material(c: String):
+	var key := "silk_" + c
+	if not materials.has(key):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(c)
+		mat.metallic_specular = 0.14
+		mat.roughness = 0.50
+		materials[key] = mat
+	return materials[key]
+
+
+func cloth_part(p: Vector3, size: Vector3, c: String, kind := "box", rot := Vector3.ZERO, parent: Node3D = null):
+	var node := MeshInstance3D.new()
+	node.mesh = mesh_for(kind)
+	node.material_override = cloth_material(c)
+	node.transform = Transform3D(Basis.from_euler(rot) * Basis.from_scale(size), p)
+	parent.add_child(node)
+
+
 func build_locks(trim: String, hair: String):
-	locks.position = Vector3(0, 0.12, 0.35)
+	locks.position = Vector3(0, 0.03, 0.17)
 	head.add_child(locks)
-	var key := "locks_" + trim + hair
+	var key := "locks_v2_" + trim + hair
 	if not assemblies.has(key):
 		var strands := SurfaceTool.new()
 		strands.begin(Mesh.PRIMITIVE_TRIANGLES)
-		# Tapered oval sections for the hair, with two flat silk ties on top.
 		for i in range(-4, 5):
 			var silk := absi(i) == 4
 			var lane := signi(i) * 1.9 if silk else float(i)
-			var length := 0.95 if silk else 0.92 - 0.066 * absf(lane)
-			strands.set_uv(Vector2(0.25, 0.0) if silk else Vector2(0.39, 0.0))
+			var length := 0.78 if silk else 0.74 - 0.052 * absf(lane)
+			strands.set_uv(Vector2(0.50, 0.0) if silk else Vector2(0.39, 0.0))
 			strands.set_color(Color(trim if silk else hair))
 			for j in 11:
 				var t := j * 0.1
-				var spread := 0.048 + 0.065 * sin(t * 2.4)
-				var depth := 0.23 * t + 0.07 * sin(PI * t) - 0.012 * lane * lane
-				var center := Vector3(lane * spread, -length * t, depth + (0.15 if silk else 0.0))
-				var width := (0.046 if silk else 0.098) * (1.0 - pow(t, 4))
+				var spread := 0.028 + 0.042 * sin(t * 2.4)
+				var depth := 0.18 * t + 0.05 * sin(PI * t) - 0.008 * lane * lane
+				var center := Vector3(lane * spread, -length * t, depth + (0.09 if silk else 0.0))
+				var width := (0.028 if silk else 0.052) * (1.0 - pow(t, 4))
 				var start := ((i + 4) * 11 + j) * 8
 				for k in 8:
 					var angle := TAU * k / 8
-					var thick := 0.14 if silk else 1.25
+					var thick := 0.16 if silk else 1.25
 					strands.set_normal(Vector3(cos(angle), 0, sin(angle) / thick).normalized())
 					strands.add_vertex(center + width * Vector3(cos(angle), 0, sin(angle) * thick))
 					if j:
@@ -496,106 +536,96 @@ func build_driver(helmet: int, paint: String, driver := 0):
 	var collar: String = DRIVER_COLLAR[d_idx]
 	var gem: String = DRIVER_GEM[d_idx]
 	var trim := "66b29b" if helmet == 0 else GOLD
-	part(Vector3(0, 1, 0.1), Vector3(0.79, 1.03, 0.72), paint, "shell", zero, chassis)
-	part(Vector3(0, 1.31, 0.08), Vector3(0.86, 0.29, 0.62), collar, "shell", zero, chassis)
-	part(Vector3(0, 0.91, 0.08), Vector3(0.81, 0.17, 0.77), STEEL, "wheel", zero, chassis)
+	var skin := "f4c7a1"
+	var leather := "4a3225"
+	# Seated pelvis, legs toward pedals, tapered waist and forward-leaning torso.
+	cloth_part(Vector3(0, 0.72, 0.11), Vector3(0.46, 0.28, 0.36), collar, "shell", Vector3(-0.08, 0, 0), chassis)
+	cloth_part(Vector3(0, 0.95, 0.13), Vector3(0.42, 0.36, 0.32), paint, "shell", Vector3(-0.14, 0, 0), chassis)
+	cloth_part(Vector3(0, 1.21, 0.09), Vector3(0.56, 0.44, 0.38), paint, "shell", Vector3(-0.18, 0, 0), chassis)
+	cloth_part(Vector3(0, 1.35, 0.05), Vector3(0.48, 0.22, 0.33), collar, "shell", Vector3(-0.18, 0, 0), chassis)
+	part(Vector3(0, 0.84, 0.13), Vector3(0.45, 0.11, 0.35), leather, "wheel", Vector3(-0.12, 0, 0), chassis)
+	part(Vector3(0, 0.85, -0.045), Vector3(0.11, 0.11, 0.04), GOLD, "jewel", zero, chassis)
+	part(Vector3(0, 0.85, -0.058), Vector3(0.072, 0.072, 0.03), gem, "jewel", zero, chassis)
+	part(Vector3(0, 1.45, 0.04), Vector3(0.16, 0.22, 0.16), skin, "wheel", Vector3(-0.12, 0, 0), chassis)
 	for side in [-1, 1]:
-		part(
-			Vector3(side * 0.17, 1.24, -0.212),
-			Vector3(0.095, 0.55, 0.1),
-			GOLD,
-			"box",
-			Vector3(0, 0, -side * 0.57),
-			chassis
-		)
-		var shoulder := Vector3(side * 0.344, 1.29, 0.03)
-		var slope := Vector3(0, 0, -side * 0.27)
-		part(shoulder, Vector3(0.36, 0.19, 0.53), GOLD, "jewel", slope, chassis)
-		part(shoulder + Vector3.UP * 0.042, Vector3(0.32, 0.18, 0.48), DARK, "jewel", slope, chassis)
-		part(shoulder + Vector3.UP * 0.068, Vector3(0.27, 0.17, 0.44), gem, "jewel", slope, chassis)
-		part(
-			Vector3(side * 0.125, 1.237, -0.258),
-			Vector3(0.103, 0.48, 0.08),
-			collar,
-			"box",
-			Vector3(0, 0, -side * 0.57),
-			chassis
-		)
-		part(Vector3(side * 0.25, 0.76, -0.36), Vector3(0.31, 0.29, 0.63), collar, "jewel", zero, chassis)
+		# Seated thighs, knee guards and boots reaching the footwell.
+		cloth_part(Vector3(side * 0.16, 0.66, -0.14), Vector3(0.19, 0.18, 0.46), collar, "jewel", Vector3(0.12, side * 0.14, 0), chassis)
+		part(Vector3(side * 0.19, 0.58, -0.42), Vector3(0.16, 0.26, 0.17), leather, "wheel", Vector3(0.45, side * 0.08, 0), chassis)
+		# Layered cross-collar lapels and sleek shoulder armor.
+		part(Vector3(side * 0.075, 1.26, -0.085), Vector3(0.06, 0.34, 0.06), GOLD, "box", Vector3(-0.18, 0, -side * 0.48), chassis)
+		cloth_part(Vector3(side * 0.045, 1.26, -0.105), Vector3(0.07, 0.30, 0.055), collar, "box", Vector3(-0.18, 0, -side * 0.48), chassis)
+		var shoulder := Vector3(side * 0.27, 1.33, 0.05)
+		var slope := Vector3(-0.14, 0, -side * 0.30)
+		part(shoulder, Vector3(0.24, 0.12, 0.32), GOLD, "jewel", slope, chassis)
+		part(shoulder + Vector3.UP * 0.026, Vector3(0.20, 0.11, 0.28), DARK, "jewel", slope, chassis)
+		part(shoulder + Vector3.UP * 0.044, Vector3(0.16, 0.09, 0.24), gem, "jewel", slope, chassis)
+	# Heroic 6.5-head proportion sculpted face & jawline.
 	chassis.add_child(head)
-	head.position = Vector3(0, 1.75, 0)
-	part(zero, Vector3(0.75, 0.86, 0.77), "ffd0a4", "shell", zero, head)
-	part(Vector3(0, 0.135, 0.075), Vector3(0.86, 0.83, 0.84), hair, "shell", zero, head)
+	head.position = Vector3(0, 1.58, 0.02)
+	part(Vector3(0, 0.02, 0), Vector3(0.32, 0.35, 0.34), skin, "shell", zero, head)
+	part(Vector3(0, -0.09, -0.025), Vector3(0.22, 0.21, 0.24), skin, "shell", Vector3(0.18, 0, 0), head)
+	part(Vector3(0, 0.07, 0.045), Vector3(0.36, 0.34, 0.37), hair, "shell", zero, head)
 	build_locks(trim, hair)
-	part(Vector3(0, 0.11, 0.49), Vector3(0.24, 0.24, 0.065), GOLD, "jewel", zero, head)
-	part(Vector3(0, 0.11, 0.518), Vector3(0.16, 0.16, 0.065), gem, "jewel", zero, head)
-	part(Vector3(0, 0.603, 0.14), Vector3(0.36, 0.38, 0.35), hair, "shell", zero, head)
-	part(Vector3(0, 0.53, 0.14), Vector3(0.388, 0.118, 0.38), trim, "wheel", zero, head)
-	part(Vector3(0, 0.49, 0.14), Vector3(0.4, 0.034, 0.39), GOLD, "wheel", zero, head)
-	part(Vector3(0, 0.583, 0.14), Vector3(0.407, 0.036, 0.398), GOLD, "wheel", zero, head)
-	part(Vector3(0, 0.61, 0.12), Vector3(0.047, 0.86, 0.047), GOLD, "wheel", Vector3(0, 0, -1.41), head)
-	part(Vector3(0.39, 0.67, 0.12), Vector3.ONE * 0.14, GOLD, "jewel", zero, head)
-	part(Vector3(0.42, 0.675, 0.12), Vector3.ONE * 0.125, gem, "jewel", zero, head)
-	part(Vector3(0, 0.556, -0.062), Vector3(0.18, 0.174, 0.085), GOLD, "jewel", zero, head)
-	part(Vector3(0, 0.556, -0.084), Vector3(0.132, 0.132, 0.08), gem, "jewel", zero, head)
-	part(Vector3(0, -0.114, -0.365), Vector3(0.068, 0.075, 0.075), "ffd0a4", "jewel", zero, head)
-	part(Vector3(0, -0.194, -0.343), Vector3(0.117, 0.022, 0.026), "9c523f", "jewel", zero, head)
+	# Topknot and driver-specific hair crown/ornaments.
+	part(Vector3(0, 0.27, 0.075), Vector3(0.17, 0.19, 0.17), hair, "shell", zero, head)
+	part(Vector3(0, 0.23, 0.075), Vector3(0.185, 0.058, 0.185), trim, "wheel", zero, head)
+	part(Vector3(0, 0.21, 0.075), Vector3(0.192, 0.018, 0.192), GOLD, "wheel", zero, head)
+	part(Vector3(0, 0.252, 0.075), Vector3(0.195, 0.018, 0.195), GOLD, "wheel", zero, head)
+	part(Vector3(0, 0.265, 0.065), Vector3(0.024, 0.44, 0.024), GOLD, "wheel", Vector3(0, 0, -1.41), head)
+	part(Vector3(0.20, 0.295, 0.065), Vector3.ONE * 0.075, GOLD, "jewel", zero, head)
+	part(Vector3(0.215, 0.298, 0.065), Vector3.ONE * 0.062, gem, "jewel", zero, head)
+	part(Vector3(0, 0.238, -0.025), Vector3(0.09, 0.088, 0.045), GOLD, "jewel", zero, head)
+	part(Vector3(0, 0.238, -0.036), Vector3(0.062, 0.062, 0.04), gem, "jewel", zero, head)
+	# Subtle sculpted nose bridge and confident mouth line.
+	part(Vector3(0, -0.055, -0.174), Vector3(0.024, 0.058, 0.044), skin, "box", Vector3(-0.22, 0, 0), head)
+	part(Vector3(0, -0.105, -0.158), Vector3(0.056, 0.012, 0.016), "a85e4b", "jewel", zero, head)
 	for side in [-1, 1]:
-		var tilt := Vector3(0, -side * 0.38, side * 0.15)
-		var eye := Vector3(side * 0.145, -0.049, -0.353)
-		part(eye, Vector3(0.156, 0.093, 0.041), WHITE, "jewel", tilt, head)
-		part(
-			eye + Vector3(-side * 0.009, 0, -0.016),
-			Vector3(0.086, 0.098, 0.043),
-			"462818",
-			"jewel",
-			tilt,
-			head
-		)
-		part(
-			eye + Vector3(-side * 0.015, 0.01, -0.031),
-			Vector3(0.058, 0.074, 0.025),
-			RUBBER,
-			"jewel",
-			tilt,
-			head
-		)
-		part(eye + Vector3(-side * 0.031, 0.022, -0.047), Vector3.ONE * 0.028, WHITE, "jewel", zero, head)
-		part(eye + Vector3(0, 0.039, -0.014), Vector3(0.182, 0.023, 0.034), hair, "jewel", tilt, head)
-		part(Vector3(side * 0.142, 0.046, -0.359), Vector3(0.172, 0.033, 0.042), hair, "jewel", tilt, head)
-		part(Vector3(side * 0.36, -0.074, 0), Vector3(0.12, 0.184, 0.111), "ffd0a4", "jewel", zero, head)
-		part(Vector3(side * 0.379, -0.169, 0), Vector3(0.066, 0.09, 0.066), GOLD, "jewel", zero, head)
-		part(Vector3(side * 0.379, -0.224, 0), Vector3(0.06, 0.108, 0.06), ICE, "jewel", zero, head)
-		part(Vector3(side * 0.32, -0.043, -0.181), Vector3(0.1, 0.62, 0.17), hair, "jewel", tilt, head)
+		var tilt := Vector3(0, -side * 0.28, side * 0.10)
+		var eye := Vector3(side * 0.060, -0.018, -0.154)
+		part(eye, Vector3(0.068, 0.030, 0.014), WHITE, "jewel", tilt, head)
+		part(eye + Vector3(-side * 0.003, 0, -0.004), Vector3(0.038, 0.032, 0.014), "2e1b12", "jewel", tilt, head)
+		part(eye + Vector3(-side * 0.006, 0.004, -0.008), Vector3.ONE * 0.011, WHITE, "jewel", zero, head)
+		part(eye + Vector3(0, 0.016, -0.005), Vector3(0.076, 0.010, 0.014), hair, "jewel", Vector3(0, -side * 0.28, side * 0.18), head)
+		part(Vector3(side * 0.064, 0.022, -0.158), Vector3(0.088, 0.014, 0.018), hair, "jewel", Vector3(0, -side * 0.28, side * 0.22), head)
+		# Ears, cheek-framing hair locks and swept bangs.
+		part(Vector3(side * 0.158, -0.035, 0.0), Vector3(0.045, 0.078, 0.048), skin, "jewel", zero, head)
+		part(Vector3(side * 0.142, -0.025, -0.078), Vector3(0.048, 0.26, 0.082), hair, "jewel", tilt, head)
 		for j in 3:
-			var lock := Vector3(side * (0.156 + j * 0.063), 0.318 - j * 0.058, -0.224 + j * 0.031)
-			part(
-				lock,
-				Vector3(0.217, 0.49, 0.227),
-				hair,
-				"jewel",
-				Vector3(0.42, 0, side * (0.76 - j * 0.18)),
-				head
-			)
-		part(
-			Vector3(side * 0.19, 0.2, 0.43),
-			Vector3(0.4, 0.044, 0.058),
-			GOLD,
-			"jewel",
-			Vector3(0, side * 0.54, side * 0.44),
-			head
-		)
+			var lock := Vector3(side * (0.065 + j * 0.028), 0.148 - j * 0.024, -0.108 + j * 0.015)
+			part(lock, Vector3(0.088, 0.22, 0.098), hair, "jewel", Vector3(0.44, 0, side * (0.72 - j * 0.18)), head)
 		if helmet:
-			part(
-				Vector3(side * 0.16, 0.61, 0.14),
-				Vector3(0.17, 0.43, 0.2),
-				GOLD,
-				"cone",
-				Vector3(0, 0, -side * 0.43),
-				head
-			)
+			part(Vector3(side * 0.088, 0.275, 0.072), Vector3(0.082, 0.24, 0.096), GOLD, "cone", Vector3(0, 0, -side * 0.45), head)
+		if d_idx == 2:
+			part(Vector3(side * 0.13, 0.12, -0.11), Vector3(0.06, 0.18, 0.04), RED, "cone", Vector3(0.2, 0, -side * 0.55), head)
+		elif d_idx == 3:
+			part(Vector3(0, 0.07, -0.172), Vector3(0.036, 0.048, 0.016), gem, "jewel", zero, head)
+	build_yoke()
+	for side in [-1, 1]:
+		var upper := MeshInstance3D.new()
+		upper.mesh = mesh_for("jewel")
+		upper.material_override = cloth_material(paint)
+		chassis.add_child(upper)
+		arms.append(upper)
+		var lower := MeshInstance3D.new()
+		lower.mesh = mesh_for("wheel")
+		lower.material_override = material(leather)
+		chassis.add_child(lower)
+		forearms.append(lower)
+		var fist := MeshInstance3D.new()
+		fist.mesh = mesh_for("jewel")
+		fist.material_override = material(leather)
+		chassis.add_child(fist)
+		gloves.append(fist)
+	steer_driver(0)
+
+
+func build_yoke():
 	chassis.add_child(yoke)
 	yoke.position = Vector3(0, 1.03, -0.57)
+	grip_left.position = Vector3(-0.28, 0, 0)
+	grip_right.position = Vector3(0.28, 0, 0)
+	yoke.add_child(grip_left)
+	yoke.add_child(grip_right)
 	if not assemblies.has("steering"):
 		var ring := TorusMesh.new()
 		ring.inner_radius = 0.24
@@ -607,31 +637,28 @@ func build_driver(helmet: int, paint: String, driver := 0):
 		rim.rotation.x = PI / 2
 		rim.material_override = material(RUBBER)
 		yoke.add_child(rim)
-		part(zero, Vector3(0.55, 0.08, 0.08), STEEL, "box", zero, yoke)
+		part(Vector3.ZERO, Vector3(0.55, 0.08, 0.08), STEEL, "box", Vector3.ZERO, yoke)
 		for side in [-1, 1]:
-			part(Vector3(side * 0.28, 0, 0), Vector3(0.24, 0.23, 0.25), "67412d", "jewel", zero, yoke)
-			part(Vector3(side * 0.28, 0, -0.111), Vector3(0.117, 0.117, 0.044), GOLD, "jewel", zero, yoke)
-			part(Vector3(side * 0.28, 0, -0.126), Vector3(0.084, 0.084, 0.043), ICE, "jewel", zero, yoke)
-	for side in [-1, 1]:
-		var arm := MeshInstance3D.new()
-		arm.mesh = mesh_for("jewel")
-		arm.material_override = material(paint)
-		chassis.add_child(arm)
-		arms.append(arm)
-	steer_driver(0)
+			part(Vector3(side * 0.28, 0, 0), Vector3(0.24, 0.23, 0.25), "67412d", "jewel", Vector3.ZERO, yoke)
+			part(Vector3(side * 0.28, 0, -0.111), Vector3(0.117, 0.117, 0.044), GOLD, "jewel", Vector3.ZERO, yoke)
+			part(Vector3(side * 0.28, 0, -0.126), Vector3(0.084, 0.084, 0.043), ICE, "jewel", Vector3.ZERO, yoke)
 
 
 func steer_driver(turn: float):
 	yoke.rotation.z = -turn * 0.64
+	if arms.size() < 2:
+		return
 	for i in 2:
 		var side := 2 * i - 1
-		var shoulder := Vector3(side * 0.35, 1.14, 0.03)
+		var shoulder := Vector3(side * 0.28, 1.30, 0.05)
 		var grip := yoke.transform * Vector3(side * 0.28, 0, 0)
-		var basis := (
-			Basis.looking_at(grip - shoulder)
-			* Basis.from_scale(Vector3(0.23, 0.25, shoulder.distance_to(grip) + 0.12))
-		)
-		arms[i].transform = Transform3D(basis, (grip + shoulder) * 0.5)
+		var elbow := (shoulder + grip) * 0.5 + Vector3(side * 0.10, -0.16, 0.08)
+		var upper_b := Basis.looking_at(elbow - shoulder) * Basis.from_scale(Vector3(0.17, 0.18, shoulder.distance_to(elbow) + 0.08))
+		arms[i].transform = Transform3D(upper_b, (shoulder + elbow) * 0.5)
+		var lower_b := Basis.looking_at(grip - elbow) * Basis.from_euler(Vector3(PI / 2, 0, 0)) * Basis.from_scale(Vector3(0.13, elbow.distance_to(grip) + 0.04, 0.13))
+		forearms[i].transform = Transform3D(lower_b, (elbow + grip) * 0.5)
+		var fist_b := Basis.looking_at(grip - elbow) * Basis.from_scale(Vector3(0.11, 0.10, 0.12))
+		gloves[i].transform = Transform3D(fist_b, grip)
 
 
 static var particle_fx := {}
@@ -675,7 +702,8 @@ func particles(origin: Vector3, impact: bool) -> GPUParticles3D:
 
 
 func drive(m, dt: float, active: bool, side: float):
-	fire.visible = active and (m.nitro > 0 or m.mini > 0 or m.pad > 0)
+	var speed_fx: bool = active and (m.nitro > 0 or m.mini > 0 or m.pad > 0)
+	fire.visible = speed_fx
 	for puff in smoke:
 		puff.emitting = active and m.drift != 0 and not m.airborne
 		puff.speed_scale = 1 if active else 0
@@ -687,6 +715,10 @@ func drive(m, dt: float, active: bool, side: float):
 		sparks.restart()
 	previous_hit = m.wall > 0
 	pose(m.steer, m.speed, m.slip, m.landing, m.nitro > 0, dt)
+	if m.wall > 0 or m.speed < 0.0:
+		return
+	if rig and absf(m.slip) > 0.45 and m.wall > 0:
+		rig.trigger_hit()
 
 
 func pose(steer: float, speed: float, slip: float, landing: float, nitro: bool, dt: float):
@@ -703,7 +735,11 @@ func pose(steer: float, speed: float, slip: float, landing: float, nitro: bool, 
 		compression = sin(PI * landing / 0.22) * 0.12
 		chassis.position.y = -compression
 	chassis.rotation.z = steer * 0.055 * speed / 45
-	head.rotation = Vector3(-compression * 1.4, -0.34 * steer + 0.48 * slip, 0.13 * steer)
+	if rig:
+		var gl := grip_left.global_position if is_inside_tree() else Vector3.ZERO
+		var gr := grip_right.global_position if is_inside_tree() else Vector3.ZERO
+		rig.update_pose(steer, speed, slip, nitro, dt, gl, gr)
+	head.rotation = Vector3(-compression * 1.4 + (-0.06 if nitro else 0.0), -0.34 * steer + 0.48 * slip, 0.13 * steer)
 	var wind := clampf(speed / 50.0, 0, 1)
 	var sweep := Vector3(-0.41 - sin(spin) * 0.035, 0, 0.38 * steer - 0.46 * slip)
 	locks.rotation = locks.rotation.lerp(sweep * wind, 1.0 - exp(-dt * 8.0))
