@@ -35,6 +35,22 @@ func run():
 	game.profile.path = path
 	root.add_child(game)
 	game.set_physics_process(false)
+	await process_frame
+	for i in 10:
+		var motion := InputEventMouseMotion.new()
+		motion.position = game.hud.buttons[i].get_center()
+		game._input(motion)
+		await process_frame
+		assert(game.hud.tooltip == game.rows[i])
+	key(KEY_DOWN)
+	key(KEY_DOWN, false)
+	joy(JOY_BUTTON_DPAD_RIGHT, true)
+	joy(JOY_BUTTON_DPAD_RIGHT, false)
+	await process_frame
+	assert(game.cursor == 2 and game.hud.tooltip == "驾驶学院")
+	game.hud.focus_until = 0
+	await process_frame
+	assert(game.hud.tooltip.is_empty())
 	choose("系统设置")
 	choose("画面设置")
 	await process_frame

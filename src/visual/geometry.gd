@@ -1,9 +1,9 @@
 extends Node3D
 
 const WHITE := "fff9e6"
-const RED := "f33236"
-const DARK := "182237"
-const GOLD := "ffbd23"
+const RED := "b63e2b"
+const DARK := "193a35"
+const GOLD := "d1a45c"
 static var shapes := {}
 var batches := {}
 var materials := {}
@@ -28,18 +28,16 @@ func mesh_for(kind: String) -> PrimitiveMesh:
 func make_shape(kind: String) -> PrimitiveMesh:
 	if kind == "box":
 		return BoxMesh.new()
-	if kind in ["ball", "crown", "shell"]:
+	if kind in ["ball", "shell"]:
 		var sphere := SphereMesh.new()
-		sphere.radial_segments = {"ball": 14, "crown": 7, "shell": 24}[kind]
-		sphere.rings = {"ball": 7, "crown": 3, "shell": 12}[kind]
+		sphere.radial_segments = {"ball": 14, "shell": 24}[kind]
+		sphere.rings = {"ball": 7, "shell": 12}[kind]
 		return sphere
 	var cylinder := CylinderMesh.new()
 	cylinder.height = 1
 	cylinder.rings = 0
 	cylinder.radial_segments = 16 if kind == "wheel" else 9
-	if kind == "hill":
-		cylinder.top_radius = 0.25
-	elif kind == "cone":
+	if kind == "cone":
 		cylinder.top_radius = 0.03
 	return cylinder
 
@@ -53,15 +51,9 @@ func part(p: Vector3, size: Vector3, c: String, kind := "box", rot := Vector3.ZE
 		node.transform = Transform3D(basis, p)
 		parent.add_child(node)
 	else:
-		var cell := (
-			Vector2i(floori(p.x / 128), floori(p.z / 128))
-			if kind in ["cone", "crown", "hill"]
-			else Vector2i.ZERO
-		)
-		var key := [kind, cell]
-		if not batches.has(key):
-			batches[key] = []
-		batches[key].append([Transform3D(basis, p), Color(c)])
+		if not batches.has(kind):
+			batches[kind] = []
+		batches[kind].append([Transform3D(basis, p), Color(c)])
 
 
 # Only combine rigid parts that share a pivot. Preserve separately animated nodes.

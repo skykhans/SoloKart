@@ -1,6 +1,6 @@
 extends RefCounted
 const Motor = preload("res://src/kart/motor.gd")
-const PAINTS := ["朱红", "海蓝", "橙光", "薄荷", "星紫", "桃粉", "闪金", "石墨"]
+const PAINTS := ["青玉", "靛蓝", "琥珀", "朱砂", "绛紫", "桃夭", "鎏金", "玄墨"]
 const LEVELS := ["新秀", "进阶", "专家"]
 const PRICES := [0, 0, 0, 0, 120, 160, 220, 260]
 var cfg := ConfigFile.new()

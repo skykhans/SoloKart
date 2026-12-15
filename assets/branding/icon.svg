@@ -1,13 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
-<path fill="#08182f" stroke="#4fe8ff" stroke-width="3" d="M14 53 9 10 38 22Q61 12 83 21L113 8 108 50Q126 106 61 121Q0 113 14 53Z"/>
-<path fill="#ffb31c" d="M20 42 16 20 38 30 83 29 106 17 101 43 66 86Z"/>
-<path fill="#f6fbff" d="M17 64Q17 24 61 24Q106 24 106 66L98 94 68 114 38 109 18 89Z"/>
-<path fill="#99c8e9" d="M17 62 40 83 97 84 92 98 67 114 38 109 18 89Z"/>
-<path fill="#ffb31c" d="M44 27 68 22 85 49 66 48Z"/>
-<path fill="#091a36" d="M24 53Q69 37 107 50L111 71Q110 91 71 96L41 87Z"/>
-<path fill="#116fb6" d="M41 55Q78 45 103 54L105 68Q79 57 50 73Z"/>
-<path fill="#62faff" d="M53 54 78 50 62 64 48 67ZM65 72 80 77 76 84 65 80ZM103 70 93 76 94 82 102 78Z"/>
-<circle cx="28" cy="70" r="20" fill="#0a2041"/><circle cx="28" cy="70" r="14" fill="#23caee"/>
-<path fill="#fff" d="M35 57 18 72H27L22 83 39 67H30Z"/>
-<path fill="#0a2041" d="M52 96 69 101 91 96 68 109Z"/>
+<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#fff6b6"/><stop offset=".36" stop-color="#d5a154"/><stop offset=".55" stop-color="#fff2bb"/><stop offset="1" stop-color="#a7702c"/></linearGradient></defs>
+<circle cx="64" cy="64" r="59" fill="#103c37" stroke="url(#g)" stroke-width="7"/>
+<circle cx="64" cy="64" r="41" fill="#092627" stroke="url(#g)" stroke-width="4"/>
+<path fill="#f8f1d5" d="M64 26a38 38 0 0 0 0 76a19 19 0 1 0 0-38a19 19 0 1 1 0-38"/>
+<circle cx="64" cy="45" r="6" fill="#fbdda0"/><circle cx="64" cy="83" r="6" fill="#155446"/>
+<path transform="rotate(0 64 64)" stroke="url(#g)" stroke-width="3" d="M51 11H77 M52 16H62M66 16H76"/>
+<path transform="rotate(45 64 64)" stroke="url(#g)" stroke-width="3" d="M51 11H77 M52 16H62M66 16H76"/>
+<path transform="rotate(90 64 64)" stroke="url(#g)" stroke-width="3" d="M51 11H77 M52 16H62M66 16H76"/>
+<path transform="rotate(135 64 64)" stroke="url(#g)" stroke-width="3" d="M51 11H77 M52 16H62M66 16H76"/>
+<path transform="rotate(180 64 64)" stroke="url(#g)" stroke-width="3" d="M51 11H77 M52 16H62M66 16H76"/>
+<path transform="rotate(225 64 64)" stroke="url(#g)" stroke-width="3" d="M51 11H77 M52 16H62M66 16H76"/>
+<path transform="rotate(270 64 64)" stroke="url(#g)" stroke-width="3" d="M51 11H77 M52 16H62M66 16H76"/>
+<path transform="rotate(315 64 64)" stroke="url(#g)" stroke-width="3" d="M51 11H77 M52 16H62M66 16H76"/>
 </svg>

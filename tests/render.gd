@@ -25,6 +25,12 @@ func run():
 	root.add_child(game)
 	game.set_physics_process(false)
 	await capture("home")
+	var motion := InputEventMouseMotion.new()
+	motion.position = game.hud.buttons[4].get_center()
+	game._input(motion)
+	await capture("tooltip")
+	assert(game.hud.tooltip == "车库与涂装")
+	game.hud.mouse_mode = false
 	game.open("garage")
 	await capture("garage")
 	game.open("school")

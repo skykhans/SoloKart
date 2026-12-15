@@ -10,27 +10,18 @@ var karts := []
 var crates := []
 var spills := {}
 var sun := DirectionalLight3D.new()
-var rotors := []
-var rng := RandomNumberGenerator.new()
 
 
 func build(course):
 	track = course
-	rng.seed = 9981 + course.index
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
-	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color("1678ee")
-	sky.sky_horizon_color = Color("b6f4ff")
-	sky.sky_curve = 0.21
-	if course.index == 1:
-		sky.sky_top_color = Color("7950b1")
-		sky.sky_horizon_color = Color("ffe297")
-		sun.light_color = Color("ffdbb3")
-	elif course.index == 2:
-		sky.sky_top_color = Color("121144")
-		sky.sky_horizon_color = Color("66cddd")
-		sun.light_color = Color("aecaff")
+	var sky := ShaderMaterial.new()
+	sky.shader = preload("res://src/visual/peaks.gdshader")
+	sky.set_shader_parameter("mountains", preload("res://assets/world/clouds.png"))
+	var tone := Color(["fffaf3", "ffc1a2", "97b8eb"][track.index])
+	sky.set_shader_parameter("tint", tone)
+	sun.light_color = tone
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
 	env.sky.sky_material = sky
@@ -38,8 +29,9 @@ func build(course):
 	env.ambient_light_color = Color("cadfff")
 	env.ambient_light_energy = [0.49, 0.46, 0.43][track.index]
 	env.fog_enabled = true
-	env.fog_density = 0.0032
-	env.fog_light_color = sky.sky_horizon_color
+	env.fog_density = 0.0022
+	env.fog_light_color = tone
+	env.fog_sky_affect = 0.0
 	world.environment = env
 	add_child(world)
 	sun.rotation_degrees = Vector3(-48, -38, 0)
@@ -48,11 +40,8 @@ func build(course):
 	sun.directional_shadow_max_distance = 56
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(sun)
-	part(Vector3(145, -0.64, 35), Vector3(1450, 1, 1450), ["68ac55", "ce925f", "92bcdc"][track.index])
 	build_road()
-	landscape()
 	build_landmarks()
-	grandstands()
 	var trails := MultiMeshInstance3D.new()
 	marks.transform_format = MultiMesh.TRANSFORM_3D
 	marks.mesh = BoxMesh.new()
@@ -72,13 +61,13 @@ func build(course):
 		var data := MultiMesh.new()
 		data.transform_format = MultiMesh.TRANSFORM_3D
 		data.use_colors = true
-		data.mesh = mesh_for(key[0])
+		data.mesh = mesh_for(key)
 		data.instance_count = batches[key].size()
 		for i in data.instance_count:
 			data.set_instance_transform(i, batches[key][i][0])
 			data.set_instance_color(i, batches[key][i][1])
 		obj.multimesh = data
-		if key[0] in ["ball", "cone", "crown", "hill"]:
+		if key in ["ball", "cone"]:
 			obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		obj.material_override = scenery
 		add_child(obj)
@@ -99,20 +88,12 @@ func build_road():
 		var y: float = track.height(mid)
 		var rot := Vector3(atan(track.grade(mid)), -Vector2.UP.angle_to(track.tangent(mid)), 0)
 		st.set_normal(Basis.from_euler(rot) * Vector3.UP)
-		if y > 0.5 and i % 6 == 0:
-			part(
-				v3(track.sample_at(mid), y * 0.5 - 0.35),
-				Vector3(5, y, 3),
-				"495572",
-				"box",
-				Vector3(0, rot.y, 0)
-			)
 		var a: Vector2 = track.points[i]
 		var j: int = (i + 1) % track.points.size()
 		var b: Vector2 = track.points[j]
 		var edges := [-9.3, -8.15, -7.95, 7.95, 8.15, 9.3]
-		var curb := RED if i % 4 < 2 else WHITE
-		var colors := [curb, WHITE, ["495367", "544f5a", "364262"][track.index], WHITE, curb]
+		var curb := "62857b" if i % 4 < 2 else "739184"
+		var colors := [curb, GOLD, ["91948d", "ac9582", "909fa7"][track.index], GOLD, curb]
 		for k in 5:
 			st.set_color(Color(colors[k]))
 			var p := v3(a + track.sides[i] * edges[k], track.heights[i])
@@ -128,30 +109,45 @@ func build_road():
 				part(
 					v3(track.sample_at(mid), y + 0.025),
 					Vector3(15, 0.035, track.step * 0.8),
-					"04f9eb",
+					"75dfc9",
 					"box",
 					rot
 				)
 		if track.lip > 0 and mid < track.lip and mid > track.lip - 18:
 			part(v3(track.sample_at(mid), y + 0.035), Vector3(15, 0.04, 0.62), GOLD, "box", rot)
-		elif i % 6 == 2:
-			part(v3(track.sample_at(mid), y + 0.022), Vector3(0.17, 0.015, 3.1), "becad2", "box", rot)
 		for side in [-1, 1]:
 			var pt: Vector2 = track.sample_at(mid, 9.48 * side)
 			var length: float = track.sample_at(s, side * 9.48).distance_to(
 				track.sample_at(s + track.step, side * 9.48)
 			)
-			part(
-				v3(pt, y + 0.39),
-				Vector3(0.76, 0.92, length + 0.08),
-				["1689be", "ea6142", "7154d2"][track.index] if i % 8 < 4 else WHITE,
-				"box",
-				rot
-			)
-			var right: Vector3 = Basis.from_euler(rot).x * side
-			part(v3(pt, y + 0.15) - right * 0.052, Vector3(0.81, 0.28, length + 0.09), DARK, "box", rot)
+			part(v3(pt, y + 0.08), Vector3(0.85, 0.48, length + 0.09), "65776d", "box", rot)
+			part(v3(pt, y + 0.89), Vector3(0.36, 0.23, length + 0.13), "84958c", "box", rot)
+			part(v3(pt, y + 0.56), Vector3(0.2, 0.43, length + 0.04), "536459", "box", rot)
+			part(v3(pt, y + 0.82), Vector3(0.395, 0.051, length), "bca77b", "box", rot)
+			part(v3(pt, y + 0.55), Vector3(0.255, 0.29, 0.29), "8d9b90", "box", rot + Vector3(PI / 4, 0, 0))
 			if i % 2 == 0:
-				part(v3(pt, y + 0.78) - right * 0.41, Vector3(0.09, 0.1, 0.48), GOLD, "box", rot)
+				part(v3(pt, y + 0.76), Vector3(0.52, 1.43, 0.52), "76867e", "box", rot)
+				part(v3(pt, y + 1.36), Vector3(0.61, 0.08, 0.61), GOLD, "box", rot)
+				part(v3(pt, y + 1.55), Vector3(0.64, 0.21, 0.64), "9daaa2", "box", rot)
+			if i % 16 == 0:
+				var pole: Vector3 = v3(pt, y) + Basis.from_euler(rot).x * side * 0.54
+				part(pole + Vector3.UP * 3, Vector3(0.09, 6, 0.09), "643b25")
+				part(pole + Vector3.UP * 6, Vector3.ONE * 0.28, GOLD, "ball")
+				part(
+					pole + Vector3.UP * 4.2,
+					Vector3(1.1, 2.96, 0.075),
+					["20504a", "9d4033", "2f4566"][track.index],
+					"box",
+					rot
+				)
+				part(
+					pole + Vector3.UP * 4.25,
+					Vector3(0.58, 0.58, 0.1),
+					GOLD,
+					"box",
+					rot + Vector3(0, 0, PI / 4)
+				)
+				part(pole + Vector3.UP * 2.9, Vector3(1.13, 0.1, 0.11), GOLD, "box", rot)
 			if i % 5 != 0:
 				continue
 			var angle: float = track.tangent(s - 10).angle_to(track.tangent(s + 10))
@@ -176,7 +172,7 @@ func build_road():
 		grain.generate_mipmaps()
 		aggregate = ImageTexture.create_from_image(grain)
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://src/visual/asphalt.gdshader")
+	mat.shader = preload("res://src/visual/flagstone.gdshader")
 	mat.set_shader_parameter("aggregate", aggregate)
 	road.material_override = mat
 	add_child(road)
@@ -187,163 +183,51 @@ func build_road():
 				Vector3(0.75, 0.025, 0.75),
 				DARK if (x + z) % 2 else WHITE
 			)
-	for side in [-1, 1]:
-		part(Vector3(side * 9.7, 3.6, 0), Vector3(1.2, 7.4, 1.2), DARK)
-		part(Vector3(side * 9.7, 3.6, 0), Vector3(1.3, 4, 1.3), GOLD)
-	part(Vector3(0, 7, 0), Vector3(21, 2.6, 1), DARK)
-	part(Vector3(0, 5.68, 0), Vector3(21, 0.15, 1), GOLD)
+	gate(Vector3.ZERO, Vector3.ZERO, 0)
 	var title := Sprite3D.new()
 	title.texture = preload("res://assets/branding/logo.svg")
 	title.pixel_size = 0.0086
 	title.position = Vector3(0, 7, 0.55)
 	add_child(title)
+
+
+func gate(center: Vector3, rot: Vector3, sector: int):
+	var axis := Basis.from_euler(rot)
 	for side in [-1, 1]:
-		for i in 3:
-			part(
-				Vector3(side * (6.6 + i * 1.1), 7, 0.52),
-				Vector3(0.68, 1.74, 0.12),
-				GOLD if i == 0 else "32caff",
-				"box",
-				Vector3(0, 0, -0.37)
-			)
-
-
-func landscape():
-	for i in 55:
-		var a := TAU * i / 55
-		var p := Vector3(155, 0, 35) + Vector3(cos(a), 0, sin(a)) * rng.randf_range(340, 460)
-		var height := rng.randf_range(29, 98)
-		part(p, Vector3(200, height, 195), "497697" if i % 2 else "579092", "hill")
-		if i % 3 == 0:
-			for k in 5:
-				part(p + Vector3(k * 21, 48 + rng.randf_range(-7, 7), 0), Vector3(64, 21, 38), WHITE, "ball")
-	for i in 1100:
-		var p := Vector2(rng.randf_range(-115, 440), rng.randf_range(-280, 355))
-		var closest := 10000.0
-		for k in range(0, track.points.size(), 4):
-			closest = minf(closest, p.distance_squared_to(track.points[k]))
-		if closest < 255 or (absf(p.x) < 28 and absf(p.y) < 57):
-			continue
-		var h := rng.randf_range(4, 11)
+		var pillar: Vector3 = center + axis.x * (side * 9.8)
+		part(pillar + Vector3.UP * 3.75, Vector3(1.04, 7.5, 1.04), "633321", "wheel", rot)
+		for h in [1.2, 5.7, 7.4]:
+			part(pillar + Vector3.UP * h, Vector3(1.27, 0.24, 1.27), GOLD, "wheel", rot)
+		part(pillar + Vector3.UP * 0.55, Vector3(1.56, 1.24, 1.56), "6c7871", "box", rot)
+		var lamp: Vector3 = center + axis * Vector3(side * 7.1, 5.66, 0)
+		part(lamp, Vector3(1.05, 1.47, 1.05), "be4831", "ball")
+		part(lamp, Vector3(0.68, 1.54, 0.68), GOLD, "wheel")
+		part(lamp - Vector3.UP * 1.0, Vector3(0.16, 0.61, 0.16), RED)
 		part(
-			v3(p, -0.16),
-			Vector3(h * 0.91, 0.12, h * 0.76),
-			["528948", "ae7148", "709ecc"][track.index],
-			"hill"
+			center + axis * Vector3(side * 10.9, 8.28, 0),
+			Vector3(4.1, 0.48, 3.7),
+			DARK,
+			"box",
+			rot + Vector3(0, 0, side * 0.24)
 		)
-		part(v3(p, 1.4), Vector3(0.85, 3, 0.85), "92543b", "cone")
-		var tint: String = ["128669", "16a977", "50b752", "ff9275"][i % 4]
-		if track.index == 1:
-			tint = ["f47645", "dc434c", "ffa02e"][i % 3]
-		if track.index == 2:
-			tint = ["0b627b", "195180", "287885"][i % 3]
-		if i % 3 != 0 and track.index != 2:
-			part(v3(p, h * 0.54), Vector3(h * 0.72, h * 0.83, h * 0.68), tint, "crown")
-			part(v3(p + Vector2(h * 0.23, 0), h * 0.46), Vector3.ONE * h * 0.54, tint, "crown")
-			continue
-		part(v3(p, h * 0.59), Vector3(h * 0.62, h * 0.95, h * 0.62), tint, "cone")
+	part(center + Vector3.UP * 7, Vector3(22, 1.65, 0.96), DARK, "box", rot)
+	part(center + Vector3.UP * 6.12, Vector3(22.1, 0.16, 1.09), GOLD, "box", rot)
+	for layer in 4:
 		part(
-			v3(p, h * 0.86),
-			Vector3(h * 0.48, h * 0.78, h * 0.48),
-			WHITE if track.index == 2 else tint,
-			"cone"
+			center + Vector3.UP * (7.85 + layer * 0.25),
+			Vector3(20 - layer * 0.43, 0.3, 3.9 - layer * 0.86),
+			"2d504b",
+			"box",
+			rot
 		)
-	for p in [
-		Vector2(-32, -119),
-		Vector2(138, -83),
-		Vector2(390, -16),
-		Vector2(127, 171),
-		Vector2(2, 225),
-		Vector2(55, 35)
-	]:
-		if track.index != 0:
-			continue
-		part(v3(p, 11), Vector3(4, 23, 4), WHITE, "cone")
-		var rotor := Node3D.new()
-		add_child(rotor)
-		rotor.position = v3(p, 22)
-		rotors.append(rotor)
-		part(Vector3.ZERO, Vector3(2, 2, 2), RED, "ball", Vector3.ZERO, rotor)
-		for i in 3:
-			var angle := i * TAU / 3
-			part(
-				Vector3.UP.rotated(Vector3.BACK, angle) * 5.8,
-				Vector3(1.05, 11, 0.3),
-				WHITE,
-				"box",
-				Vector3(0, 0, angle),
-				rotor
-			)
-	if track.index == 1:
-		for i in 13:
-			var p := Vector3(i * 39 - 60, 45 + i % 4 * 13, -205 + i % 3 * 16)
-			part(p, Vector3(17, 16, 17), RED if i % 2 else GOLD, "ball")
-			part(p - Vector3.UP * 7, Vector3(14, 14, 14), WHITE, "cone", Vector3(PI, 0, 0))
-			part(p - Vector3.UP * 16, Vector3(4, 4, 4), DARK)
-	if track.index == 2:
-		for i in 36:
-			var a := TAU * i / 36
-			var p := Vector3(150, 0, 20) + Vector3(cos(a), 0, sin(a)) * 315
-			part(p, Vector3(49, 135 + i % 6 * 17, 40), "8794e2", "cone", Vector3(0, a, 0.3))
-	for i in 24:
-		var s := 13.0 + i * 7.5
-		for side in [-1, 1]:
-			var p: Vector2 = track.sample_at(s, 11.7 * side)
-			var rot := Vector3(0, -Vector2.UP.angle_to(track.tangent(s)), 0)
-			part(v3(p, track.height(s) + 2.5), Vector3(0.12, 5, 0.12), WHITE)
-			part(v3(p, track.height(s) + 3.55), Vector3(0.92, 3, 0.11), GOLD if i % 2 else RED, "box", rot)
-			part(
-				v3(p, track.height(s) + 3.6),
-				Vector3(0.95, 0.42, 0.13),
-				WHITE,
-				"box",
-				rot + Vector3(0, 0, 0.35)
-			)
-
-
-func grandstands():
-	var accent: String = ["1689be", "ea6142", "7154d2"][track.index]
-	for side in [-1, 1]:
-		for bay in range(-2, 2):
-			var z := bay * 23.0 + 11.5
-			for row in 4:
-				var x: float = (14 + row * 1.5) * side
-				var height := 1.3 + row * 0.92
-				part(Vector3(x, height * 0.5, z), Vector3(1.54, height, 22.7), "526887")
-				part(Vector3(x, height, z), Vector3(1.59, 0.14, 22.7), WHITE)
-				for seat in 18:
-					if rng.randf() < 0.14:
-						continue
-					var pos := Vector3(x, height + 0.45, z + seat * 1.19 - 10.1)
-					var tint: String = [accent, RED, WHITE, GOLD, DARK][rng.randi_range(0, 4)]
-					part(pos, Vector3(0.72, 0.86, 0.79), tint, "crown")
-					part(pos + Vector3.UP * 0.54, Vector3.ONE * 0.59, "ffca97", "crown")
-					part(pos + Vector3.UP * 0.75, Vector3(0.67, 0.27, 0.65), tint, "crown")
-			for end in [-1, 1]:
-				part(Vector3(side * 20, 4.1, z + end * 10.6), Vector3(0.43, 8.2, 0.43), DARK)
-				part(
-					Vector3(side * 17.4, 7.14, z + end * 10.6),
-					Vector3(0.22, 6.7, 0.22),
-					WHITE,
-					"box",
-					Vector3(0, 0, side * 1.04)
-				)
-			part(
-				Vector3(side * 16.5, 8.42, z),
-				Vector3(9.4, 0.28, 22.94),
-				accent,
-				"box",
-				Vector3(0, 0, -side * 0.09)
-			)
-			part(Vector3(side * 11.84, 8.64, z), Vector3(0.22, 0.59, 22.94), WHITE)
-			part(Vector3(side * 11.66, 8.5, z), Vector3(0.18, 0.15, 22.94), GOLD)
-			part(Vector3(side * 12.6, 0.81, z), Vector3(0.5, 1.6, 22.94), DARK)
-			for panel in 4:
-				part(
-					Vector3(side * 12.31, 0.96, z + panel * 5.7 - 8.55),
-					Vector3(0.12, 1.19, 5.54),
-					accent if panel % 2 else GOLD
-				)
+	for i in sector:
+		part(
+			center + axis * Vector3((i - (sector - 1) * 0.5) * 1.48, 7, 0),
+			Vector3(0.86, 0.86, 1.06),
+			GOLD,
+			"box",
+			rot + Vector3(0, 0, PI / 4)
+		)
 
 
 func build_car(paint: String, model: int, helmet: int, label: String, ghost := false):
@@ -377,17 +261,19 @@ func prepare_grid(race, paint, helmet, ghost, users := [], slot := 0):
 			name_tag = ("◆ " if d.id % 2 == 0 else "● ") + name_tag
 		var color: String = race.COLORS[d.id if d.id else paint]
 		if race.teams:
-			color = race.COLORS[d.id % 2]
+			color = race.COLORS[3 if d.id % 2 == 0 else 1]
 		build_car(color, d.car.model, d.id % 2 if d.id else helmet, name_tag)
 	if ghost:
-		build_car("00ddff", race.drivers[0].car.model, 0, "最佳", true)
+		build_car("7eeed4", race.drivers[0].car.model, 0, "最佳", true)
 	for box in race.boxes:
 		var node := Node3D.new()
 		add_child(node)
 		node.position = v3(box.pos, box.height + 1.14)
-		part(Vector3.ZERO, Vector3.ONE * 1.45, GOLD, "box", Vector3.ZERO, node)
-		part(Vector3.ZERO, Vector3(1.47, 0.25, 1.47), WHITE, "box", Vector3.ZERO, node)
-		part(Vector3.ZERO, Vector3(0.25, 1.48, 1.48), RED, "box", Vector3.ZERO, node)
+		part(Vector3.ZERO, Vector3(1.15, 1.45, 1.15), "2e9781", "ball", Vector3.ZERO, node)
+		for h in [-0.59, 0.0, 0.59]:
+			var radius := 1.21 if h == 0 else 0.81
+			part(Vector3.UP * h, Vector3(radius, 0.105, radius), GOLD, "wheel", Vector3.ZERO, node)
+		part(Vector3.ZERO, Vector3(0.09, 1.53, 1.19), WHITE, "box", Vector3.ZERO, node)
 		combine(node, "crate")
 		crates.append(node)
 
@@ -432,9 +318,7 @@ func sync(race, active: bool, ghost: PackedVector4Array, dt: float):
 		add_child(node)
 		spills[id] = node
 		node.position = v3(race.traps[id].pos, race.traps[id].height + 0.06)
-		part(Vector3.ZERO, Vector3(4.8, 0.08, 4.8), "dc1bd3", "wheel", Vector3.ZERO, node)
-	for rotor in rotors:
-		rotor.rotation.z += dt * 0.64
+		part(Vector3.ZERO, Vector3(4.8, 0.08, 4.8), "975881", "wheel", Vector3.ZERO, node)
 
 
 func trace_wheels(id: int, kart: Node3D, distance: float):
@@ -462,33 +346,4 @@ func build_landmarks():
 		var s: float = track.length_m * sector / 4
 		var rot := Vector3(0, -Vector2.UP.angle_to(track.tangent(s)), 0)
 		var center := v3(track.sample_at(s), track.height(s))
-		var accent: String = ["1689be", "ea6142", "7154d2"][track.index]
-		part(center + Vector3.UP * 7, Vector3(22, 0.82, 0.72), accent, "box", rot)
-		for i in sector:
-			part(
-				center + Basis.from_euler(rot) * Vector3((i - (sector - 1) * 0.5) * 1.1, 7, 0),
-				Vector3(0.64, 0.88, 0.81),
-				WHITE,
-				"box",
-				rot
-			)
-		for side in [-1, 1]:
-			var p := v3(track.sample_at(s, side * 10.5), track.height(s))
-			part(p + Vector3.UP * 3.5, Vector3(1, 7, 1), DARK, "box", rot)
-			match track.index:
-				0:
-					part(p + Vector3.UP * 7, Vector3(2.6, 3, 2.6), RED, "cone")
-					part(p + Vector3.UP * 5.5, Vector3(2, 2, 2), WHITE, "wheel")
-				1:
-					for j in 6:
-						part(p + Vector3.UP * (j + 1), Vector3(1.6, 1, 1.6), WHITE if j % 2 else RED, "wheel")
-					part(p + Vector3.UP * 7.6, Vector3(2.1, 1.6, 2.1), GOLD, "ball")
-				2:
-					for j in 3:
-						part(
-							p + Vector3.UP * (4 - j * 0.6),
-							Vector3(1.6, 11 - j * 2, 1.6),
-							["82faff", "8794e2", WHITE][j],
-							"cone",
-							rot + Vector3(0, 0, -side * j * 0.29)
-						)
+		gate(center, rot, sector)

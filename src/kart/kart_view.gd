@@ -2,8 +2,8 @@ extends "res://src/visual/geometry.gd"
 
 const MODELS = preload("res://src/kart/motor.gd").MODELS
 const RUBBER := "101627"
-const STEEL := "566685"
-const ICE := "82faff"
+const STEEL := "916135"
+const ICE := "97ead3"
 var chassis := Node3D.new()
 var head := Node3D.new()
 var yoke := Node3D.new()
@@ -61,7 +61,7 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 	shield.mesh = mesh_for("ball")
 	shield.position.y = 1
 	shield.scale = Vector3(3.6, 3.6, 3.9)
-	shield.material_override = material("00ffff")
+	shield.material_override = material("69dcc1")
 	shield.transparency = 0.78
 	shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shield.visible = false
@@ -144,7 +144,16 @@ func build_shell(model: int, paint: String):
 			chassis
 		)
 	part(Vector3(0, 0.53, 1.33), Vector3(1.72, 0.57, 0.2), RUBBER, "box", zero, chassis)
-	part(Vector3(0, 0.6, 1.45), Vector3(0.57, 0.16, 0.05), GOLD, "box", zero, chassis)
+	part(Vector3(0, 0.6, 1.45), Vector3(0.64, 0.203, 0.05), STEEL, "box", zero, chassis)
+	for i in 3:
+		part(
+			Vector3((i - 1) * 0.19, 0.6, 1.49),
+			Vector3(0.117, 0.117, 0.032),
+			GOLD,
+			"box",
+			Vector3(0, 0, PI / 4),
+			chassis
+		)
 	var wing_height: float = MODELS[model].wing_height
 	for side in [-1, 1]:
 		var lamp := Vector3(side * 0.52, 0.45, -1.52)
@@ -174,7 +183,7 @@ func build_shell(model: int, paint: String):
 		part(
 			Vector3(0.55 * side, 0.4, 1.598),
 			Vector3(0.395, 0.058, 0.395),
-			"b5cde1",
+			"f1cf81",
 			"wheel",
 			Vector3(PI / 2, 0, 0),
 			chassis
@@ -199,7 +208,7 @@ func build_shell(model: int, paint: String):
 		part(
 			Vector3(0.56 * side, 0.71, 1.459),
 			Vector3(0.38, 0.12, 0.06),
-			"ff412c",
+			"bf502e",
 			"box",
 			Vector3(0, 0, side * 0.18),
 			chassis
@@ -223,7 +232,7 @@ func build_shell(model: int, paint: String):
 		part(
 			Vector3(0.55 * side, 0.4, 0.91),
 			Vector3(0.33, 1.8, 0.33),
-			"00caff",
+			"48c3ad",
 			"cone",
 			Vector3(PI / 2, 0, 0),
 			fire
@@ -317,7 +326,38 @@ func build_shell(model: int, paint: String):
 			chassis
 		)
 	part(Vector3(0, wing_height, 1.21), Vector3(span, 0.13, 0.4), paint, "box", zero, chassis)
-	part(Vector3(0, wing_height, 1.21), Vector3(0.28, 0.15, 0.42), WHITE, "box", zero, chassis)
+	part(Vector3(0, wing_height + 0.06, 1.225), Vector3(span, 0.043, 0.425), GOLD, "box", zero, chassis)
+	part(Vector3(0, wing_height + 0.24, 1.18), Vector3(0.62, 0.52, 0.58), STEEL, "ball", zero, chassis)
+	part(Vector3(0, wing_height + 0.41, 1.18), Vector3(0.58, 0.084, 0.58), GOLD, "wheel", zero, chassis)
+	part(Vector3(0, wing_height + 0.47, 1.18), Vector3(0.45, 0.23, 0.45), ICE, "ball", zero, chassis)
+	for side in [-1, 1]:
+		for i in 3:
+			var offset := Vector3(side * (0.39 + i * 0.159), wing_height + 0.21, 1.2)
+			var tilt := Vector3(0.52, 0, -side * (0.44 + i * 0.24))
+			part(offset, Vector3(0.09, 0.48, 0.09), GOLD, "wheel", tilt, chassis)
+			part(
+				offset + Basis.from_euler(tilt).y * 0.48,
+				Vector3(0.15, 0.72, 0.084),
+				ICE,
+				"cone",
+				tilt,
+				chassis
+			)
+		for i in 4:
+			part(
+				Vector3(side * 1.166, 0.49, 0.32 - i * 0.21),
+				Vector3(0.04, 0.122, 0.122),
+				GOLD,
+				"box",
+				Vector3(PI / 4, 0, 0),
+				chassis
+			)
+	var crest := Sprite3D.new()
+	crest.texture = preload("res://assets/branding/icon.svg")
+	crest.pixel_size = 0.0015
+	crest.position = Vector3(0, 0.72, -1.089)
+	crest.rotation.x = -1.18
+	chassis.add_child(crest)
 
 
 func build_wheel(side: int, axle: int, model: int):
@@ -350,71 +390,56 @@ func build_wheel(side: int, axle: int, model: int):
 
 func build_driver(helmet: int, paint: String):
 	var zero := Vector3.ZERO
-	var suit := WHITE if helmet == 0 else GOLD
-	part(Vector3(0, 0.99, 0.14), Vector3(0.86, 0.97, 0.76), DARK, "ball", zero, chassis)
-	part(Vector3(0, 1.14, 0.12), Vector3(0.94, 0.55, 0.7), paint, "ball", zero, chassis)
-	chassis.add_child(head)
-	head.position = Vector3(0, 1.74, 0)
-	part(zero, Vector3(1.24, 1.18, 1.24), suit, "shell", zero, head)
-	part(zero, Vector3(0.51, 1.24, 1.31), paint, "shell", zero, head)
-	part(Vector3(0, -0.065, -0.19), Vector3(1.32, 0.79, 1.13), "0a1b37", "shell", zero, head)
-	part(Vector3(0, 0.065, -0.28), Vector3(1.16, 0.074, 0.986), ICE, "shell", zero, head)
+	var suit := "dcc7a3"
+	var hair := "201c1b"
+	var trim := "66b29b" if helmet == 0 else GOLD
+	part(Vector3(0, 1, 0.1), Vector3(0.79, 1.03, 0.72), paint, "shell", zero, chassis)
+	part(Vector3(0, 1.31, 0.08), Vector3(0.86, 0.29, 0.62), WHITE, "shell", zero, chassis)
+	part(Vector3(0, 0.91, 0.08), Vector3(0.81, 0.17, 0.77), STEEL, "wheel", zero, chassis)
 	for side in [-1, 1]:
 		part(
-			Vector3(side * 0.59, -0.04, 0.05),
-			Vector3(0.29, 0.13, 0.29),
-			DARK,
-			"wheel",
-			Vector3(0, 0, PI / 2),
-			head
-		)
-		part(
-			Vector3(side * 0.66, -0.04, 0.05),
-			Vector3(0.215, 0.039, 0.215),
-			STEEL,
-			"wheel",
-			Vector3(0, 0, PI / 2),
-			head
-		)
-		part(
-			Vector3(side * 0.684, -0.04, 0.05),
-			Vector3(0.143, 0.023, 0.143),
-			ICE,
-			"wheel",
-			Vector3(0, 0, PI / 2),
-			head
-		)
-		part(
-			Vector3(side * 0.24, 0.01, 0.555),
-			Vector3(0.265, 0.083, 0.077),
-			DARK,
+			Vector3(side * 0.17, 1.24, -0.212),
+			Vector3(0.095, 0.55, 0.1),
+			GOLD,
 			"box",
-			Vector3(0, side * 0.43, side * 0.26),
-			head
+			Vector3(0, 0, -side * 0.57),
+			chassis
 		)
+		part(Vector3(side * 0.344, 1.29, 0.03), Vector3(0.33, 0.25, 0.49), GOLD, "ball", zero, chassis)
+		part(Vector3(side * 0.25, 0.76, -0.36), Vector3(0.31, 0.29, 0.63), WHITE, "ball", zero, chassis)
+	chassis.add_child(head)
+	head.position = Vector3(0, 1.75, 0)
+	part(zero, Vector3(0.75, 0.86, 0.77), "e8b589", "shell", zero, head)
+	part(Vector3(0, 0.135, 0.075), Vector3(0.86, 0.83, 0.84), hair, "shell", zero, head)
+	part(Vector3(0, -0.25, 0.34), Vector3(0.71, 1.05, 0.37), hair, "shell", Vector3(-0.32, 0, 0), head)
+	part(Vector3(0, 0.603, 0.14), Vector3(0.36, 0.38, 0.35), hair, "shell", zero, head)
+	part(Vector3(0, 0.53, 0.14), Vector3(0.388, 0.118, 0.38), trim, "wheel", zero, head)
+	part(Vector3(0, 0.49, 0.14), Vector3(0.4, 0.034, 0.39), GOLD, "wheel", zero, head)
+	part(Vector3(0, 0.61, 0.12), Vector3(0.78, 0.036, 0.036), GOLD, "box", Vector3(0, 0, 0.16), head)
+	part(Vector3(0.39, 0.67, 0.12), Vector3.ONE * 0.094, trim, "ball", zero, head)
+	part(Vector3(0, -0.194, -0.355), Vector3(0.117, 0.022, 0.026), "9c523f", "ball", zero, head)
+	for side in [-1, 1]:
+		var tilt := Vector3(0, -side * 0.34, side * 0.15)
+		part(Vector3(side * 0.142, -0.049, -0.357), Vector3(0.086, 0.099, 0.04), hair, "ball", tilt, head)
+		part(Vector3(side * 0.142, 0.035, -0.362), Vector3(0.148, 0.032, 0.042), hair, "ball", tilt, head)
+		part(Vector3(side * 0.32, -0.07, -0.16), Vector3(0.105, 0.65, 0.21), hair, "ball", tilt, head)
 		part(
-			Vector3(side * 0.24, 0.01, 0.571),
-			Vector3(0.208, 0.038, 0.08),
-			ICE,
+			Vector3(side * 0.12, -0.24, 0.53),
+			Vector3(0.07, 1.01, 0.045),
+			trim,
 			"box",
-			Vector3(0, side * 0.43, side * 0.26),
+			Vector3(-0.32, 0, side * 0.18),
 			head
 		)
-		if helmet == 0:
+		if helmet:
 			part(
-				Vector3(side * 0.38, 0.42, 0.09),
-				Vector3(0.4, 0.62, 0.39),
-				paint,
+				Vector3(side * 0.16, 0.61, 0.14),
+				Vector3(0.17, 0.43, 0.2),
+				GOLD,
 				"cone",
-				Vector3(0.22, 0, -side * 0.29),
+				Vector3(0, 0, -side * 0.43),
 				head
 			)
-		else:
-			part(Vector3(side * 0.37, 0.38, 0.09), Vector3(0.38, 0.38, 0.24), DARK, "ball", zero, head)
-			part(Vector3(side * 0.37, 0.38, 0.16), Vector3(0.26, 0.26, 0.15), GOLD, "ball", zero, head)
-		part(Vector3(side * 0.18, -0.09, -0.7), Vector3(0.105, 0.17, 0.145), ICE, "ball", zero, head)
-	part(Vector3(0, -0.312, 0.01), Vector3(1.123, 0.113, 1.103), DARK, "wheel", zero, head)
-	part(Vector3(0, -0.359, 0.01), Vector3(1.079, 0.044, 1.065), paint, "wheel", zero, head)
 	chassis.add_child(yoke)
 	yoke.position = Vector3(0, 1.03, -0.57)
 	var ring := TorusMesh.new()
@@ -468,7 +493,7 @@ func particles(origin: Vector3, impact: bool) -> GPUParticles3D:
 	fx.scale_curve = curve
 	puff.process_material = fx
 	puff.draw_pass_1 = make_shape("box" if impact else "ball")
-	puff.draw_pass_1.material = material(GOLD if impact else "dce9fa")
+	puff.draw_pass_1.material = material(GOLD if impact else "c4e7dc")
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if not impact:
 		puff.draw_pass_1.radial_segments = 7

@@ -147,6 +147,8 @@ func preview():
 
 func open(next: String):
 	page = next
+	hud.focus_until = 0
+	hud.buttons.clear()
 	sound.soundtrack(
 		race != null and page not in ["home", "school", "practice", "report", "result"], cfg.music
 	)
@@ -191,7 +193,7 @@ func refresh():
 				rows.append("个人幽灵")
 			rows.append("返回大厅")
 		"garage":
-			rows = ["赛车", "头盔", "涂装", "装备涂装" if paint in cfg.owned else "购买并装备", "返回大厅"]
+			rows = ["赛车", "冠饰", "涂装", "装备涂装" if paint in cfg.owned else "购买并装备", "返回大厅"]
 		"buy":
 			rows = ["取消", "确认购买"]
 		"settings":
@@ -258,8 +260,8 @@ func value(row: String) -> String:
 			return Motor.MODELS[cfg.model].title
 		"涂装":
 			return Profile.PAINTS[paint]
-		"头盔":
-			return ["雪白尖耳", "流金圆耳"][cfg.helmet]
+		"冠饰":
+			return ["青玉簪", "鎏金冠"][cfg.helmet]
 		"画质":
 			return ["流畅", "标准", "精细"][cfg.quality]
 		"窗口分辨率":
@@ -314,7 +316,7 @@ func adjust(row: String, dir: int):
 			cfg.count = 2 + posmod(cfg.count - 2 + step * dir, 6 + step)
 		"赛车":
 			cfg.model = posmod(cfg.model + dir, Motor.MODELS.size())
-		"头盔":
+		"冠饰":
 			cfg.helmet = 1 - cfg.helmet
 		"涂装":
 			paint = posmod(paint + dir, 8)
@@ -340,7 +342,7 @@ func adjust(row: String, dir: int):
 				cfg.tune[cursor] = clampf(snappedf(cfg.tune[cursor] + dir * 0.05, 0.05), 0.55, 1.55)
 			elif row in FLAGS:
 				cfg[FLAGS[row]] = not cfg[FLAGS[row]]
-	if page == "garage" and row in ["赛车", "头盔", "涂装"]:
+	if page == "garage" and row in ["赛车", "冠饰", "涂装"]:
 		refresh()
 		preview()
 	if row in ["全屏", "音量", "静音", "动态阴影", "画质", "垂直同步", "窗口分辨率", "帧率上限"]:
@@ -539,6 +541,10 @@ func _notification(what):
 
 
 func _input(e):
+	if e is InputEventMouseMotion:
+		hud.mouse_mode = true
+		hud.pointer = e.position
+		return
 	if e is InputEventKey and e.pressed:
 		controls.pad = false
 	elif (
@@ -568,7 +574,7 @@ func _input(e):
 			var rect: Rect2 = hud.buttons[i]
 			if rect.has_point(e.position):
 				cursor = i
-				if value(rows[i]) and e.position.x < rect.get_center().x + 20:
+				if value(rows[i]) and e.position.x < rect.end.x - 112:
 					adjust(rows[i], -1)
 				else:
 					activate()
@@ -580,6 +586,7 @@ func _input(e):
 		key = NAV.get(e.button_index, 0)
 	else:
 		return
+	hud.mouse_mode = false
 	if key == KEY_ESCAPE:
 		back()
 	elif key == KEY_M or key == KEY_F11:
@@ -622,6 +629,20 @@ func _input(e):
 			else:
 				me.inventory.reverse()
 	elif rows:
+		if key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
+			hud.focus_button()
+			if page == "home":
+				if key in [KEY_LEFT, KEY_RIGHT]:
+					if cursor:
+						cursor = (
+							1 + (cursor - 1) / 3 * 3 + posmod(cursor - 1 + (1 if key == KEY_RIGHT else -1), 3)
+						)
+				elif key == KEY_UP:
+					cursor = 7 if not cursor else maxi(0, cursor - 3)
+				else:
+					cursor = 1 if not cursor else (0 if cursor >= 7 else cursor + 3)
+				sound.beep(680, 0.045)
+				return
 		match key:
 			KEY_UP, KEY_DOWN:
 				cursor = posmod(cursor + (1 if key == KEY_DOWN else -1), rows.size())
@@ -750,8 +771,6 @@ func _process(dt):
 		var center := Vector3(0, 0.46, 9)
 		camera.position = center + Vector3(sin(angle) * 6.6, 2.1, cos(angle) * 6.6)
 		camera.look_at(center + Vector3(-cos(angle), 0, sin(angle)) * 1.98)
-		for rotor in world.rotors:
-			rotor.rotation.z += dt * 0.64
 		sound.update(0, false, false)
 	else:
 		var m := race.drivers[watch].car

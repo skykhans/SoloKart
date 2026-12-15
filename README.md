@@ -8,6 +8,7 @@ Godot 4.7.2 · GDScript · Windows x64 · 1.2.0-rc2 离线与局域网候选版
 
 | 位置 | 职责 |
 | --- | --- |
+| `assets/ui`、`assets/world` | 修仙主题主视觉、玉印图集与云海全景 |
 | `assets/branding` | 原创标志、图标与启动图。发布时由两份 SVG 生成 ICO 和 PNG |
 | `src/app` | 主场景、菜单导航、输入、比赛生命周期和镜头 |
 | `src/race` | 参赛者、AI、碰撞、计圈、排名、道具和组队裁定 |
