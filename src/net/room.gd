@@ -36,6 +36,7 @@ var laps := 1
 var hidden := false
 var owner := ""
 var users := []
+var outfits := []
 var ready := []
 var invitations := {}
 var inputs := []
@@ -56,11 +57,19 @@ func rules() -> Dictionary:
 	return {"mode": mode, "laps": laps, "hidden": hidden, "owner": owner}
 
 
+static func create_race(track, rule: int, goal: int, count: int) -> Session:
+	var session := Session.new(track, rule, goal, 0, count, 0, Motor.DEFAULTS)
+	# Online drivers share one handling spec regardless of their seat or visual model.
+	for d in session.drivers:
+		d.car.model = 0
+	return session
+
+
 func begin(track, number: int):
 	serial = number
 	frame = 0
 	countdown = 3.0
-	race = Session.new(track, mode, laps, 0, users.size(), 0, Motor.DEFAULTS)
+	race = create_race(track, mode, laps, users.size())
 	ready.clear()
 	loading = 15
 	for i in users.size():

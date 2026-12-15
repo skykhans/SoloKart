@@ -80,6 +80,8 @@ var message_time := 0.0
 var ranked := true
 var comparison := []
 var samples := PackedVector4Array()
+const Replay = preload("res://src/race/replay.gd")
+var replay: Replay
 var tick_number := 0
 var drift_count := 0
 var minis := 0
@@ -169,7 +171,7 @@ func use_item(d: Driver):
 		5:
 			var hit := false
 			for other in drivers:
-				if enemy(d, other) and d.car.pos.distance_to(other.car.pos) < 24:
+				if enemy(d, other) and d.car.pos.distance_squared_to(other.car.pos) < 576.0:
 					other.hit(1.6, true)
 					hit = true
 			if not hit:
@@ -185,9 +187,10 @@ func use_item(d: Driver):
 
 func update_items(dt: float):
 	for box in boxes:
-		box.timer -= dt
-		if box.timer > 0:
-			continue
+		if box.timer > 0.0:
+			box.timer -= dt
+			if box.timer > 0.0:
+				continue
 		for d in drivers:
 			if d.finish or d.inventory.size() == 2 or d.pickup > 0:
 				continue
@@ -208,7 +211,7 @@ func update_items(dt: float):
 			traps.erase(id)
 			continue
 		for d in drivers:
-			if not d.car.airborne and enemy(trap.owner, d) and d.car.pos.distance_to(trap.pos) < 2.45:
+			if not d.car.airborne and enemy(trap.owner, d) and d.car.pos.distance_squared_to(trap.pos) < 6.0025:
 				d.hit(1.2)
 				traps.erase(id)
 				break
@@ -272,11 +275,14 @@ func separate(a: Driver, b: Driver):
 	if dist <= 0:
 		return
 	var impulse := maxf(0, (a.car.forward() * a.car.speed - b.car.forward() * b.car.speed).dot(normal)) * 0.48
-	for d in [a, b]:
-		var n := normal if d == b else -normal
-		d.car.speed += impulse * n.dot(d.car.forward())
-		var center: Vector2 = track.sample_at(d.car.distance)
-		d.car.pos = center + (d.car.pos + n * dist * 0.51 - center).limit_length(track.WIDTH - 1.16)
+	_apply_separation(a, -normal, dist, impulse)
+	_apply_separation(b, normal, dist, impulse)
+
+
+func _apply_separation(d: Driver, n: Vector2, dist: float, impulse: float):
+	d.car.speed += impulse * n.dot(d.car.forward())
+	var center: Vector2 = track.sample_at(d.car.distance)
+	d.car.pos = center + (d.car.pos + n * dist * 0.51 - center).limit_length(track.WIDTH - 1.16)
 
 
 func progress(d: Driver, previous: float, dt: float):
@@ -380,10 +386,18 @@ func tick(
 	for i in drivers.size():
 		for j in range(i):
 			separate(drivers[i], drivers[j])
-	order.sort_custom(in_front)
+	for i in range(1, order.size()):
+		var key_d := order[i]
+		var j := i - 1
+		while j >= 0 and in_front(key_d, order[j]):
+			order[j + 1] = order[j]
+			j -= 1
+		order[j + 1] = key_d
 	if items:
 		update_items(dt)
 	done = elapsed >= deadline or order.back().finish > 0
+	if replay:
+		replay.capture(self)
 
 
 func in_front(a: Driver, b: Driver) -> bool:

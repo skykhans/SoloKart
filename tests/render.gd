@@ -24,9 +24,14 @@ func run():
 	game.profile.path = "res://.godot/render_%d.cfg" % OS.get_process_id()
 	root.add_child(game)
 	game.set_physics_process(false)
+	assert(game.page == "onboard")
+	await capture("onboard")
+	game.cursor = game.rows.find("完成创建")
+	game.activate()
+	assert(game.cfg.onboarded and game.page == "home")
 	await capture("home")
 	var motion := InputEventMouseMotion.new()
-	motion.position = game.hud.buttons[4].get_center()
+	motion.position = game.hud.get_global_transform() * game.hud.buttons[4].get_center()
 	game._input(motion)
 	await capture("tooltip")
 	assert(game.hud.tooltip == "车库与涂装")
@@ -37,6 +42,39 @@ func run():
 	await capture("front")
 	game.open("settings")
 	await capture("settings")
+	game.open("video")
+	await capture("video")
+	game.open("display")
+	for size in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1680, 720)]:
+		root.size = size
+		for factor in [8, 12]:
+			game.cfg.ui_scale = factor
+			game.hud.layout()
+			await capture("display_%d_%d_%d" % [size.x, size.y, factor])
+			assert(root.size == size)
+			var screen := root.get_texture().get_image()
+			var panel := screen.get_pixel(size.x / 2, size.y / 2)
+			assert(panel.g > panel.r and panel.r < 0.25, "Missing jade menu panel")
+			var rect: Rect2 = game.hud.get_global_transform() * game.hud.buttons.back()
+			assert(game.hud.get_viewport_rect().encloses(rect))
+			motion.position = rect.get_center()
+			game._input(motion)
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			assert(game.hud.tooltip == "返回画面设置")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = motion.position
+	game._input(click)
+	assert(game.page == "video")
+	game.cfg.ui_scale = 10
+	game.hud.mouse_mode = false
+	root.size = Vector2i(1280, 720)
+	game.open("guide")
+	await capture("guide")
+	game.open("profile")
+	await capture("profile")
 	game.open("school")
 	await capture("school")
 	game.online.menu("modes")
@@ -66,9 +104,8 @@ func run():
 	for i in 4:
 		game.adjust("选择联系人", 1)
 	assert(game.online.contact() == client.contacts.keys()[4])
-	game.online.client = null
-	game.online.view = ""
-	game.open("home")
+	game.online.disconnect_game()
+	assert(not game.online.field.visible)
 	for i in 3:
 		game.cfg.route = i
 		game.cfg.mode = i
@@ -79,6 +116,14 @@ func run():
 			game.race.tick(1.0 / 120, 0, false, false, false, false, true)
 		game.cam_angle = game.race.drivers[0].car.travel
 		await capture("drive%d" % i)
+		if i == 1:
+			game.open("result")
+			game.cursor = game.rows.find("观看回放")
+			game.activate()
+			game.race.replay.seek(2.5)
+			game.race.replay.paused = true
+			await capture("replay")
+			game.back()
 		game.open("home")
 	root.size = Vector2i(1920, 1080)
 	game.cfg.mode = 1
@@ -133,6 +178,7 @@ func run():
 		" triangles ",
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 	)
+	DirAccess.remove_absolute(game.profile.path)
 	game.free()
 	print("RENDER PASS")
 	quit()

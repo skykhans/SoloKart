@@ -2,6 +2,7 @@ extends "res://src/visual/geometry.gd"
 
 const KartView = preload("res://src/kart/kart_view.gd")
 static var aggregate: ImageTexture
+static var road_mat: ShaderMaterial
 var pavilions := preload("res://src/track/pavilions.gd").new()
 var marks := MultiMesh.new()
 var mark_cursor := 0
@@ -47,7 +48,7 @@ func build(course):
 	var trails := MultiMeshInstance3D.new()
 	marks.transform_format = MultiMesh.TRANSFORM_3D
 	marks.mesh = BoxMesh.new()
-	marks.instance_count = 1024
+	marks.instance_count = 512
 	marks.visible_instance_count = 0
 	trails.multimesh = marks
 	trails.material_override = material("303346")
@@ -81,7 +82,7 @@ func v3(p: Vector2, y: float) -> Vector3:
 
 
 func near_tower(distance: float, side: int) -> bool:
-	for site in track.terrain.towers:
+	for site in track.towers:
 		if site.y * side > 0 and fposmod(site.x - distance, track.length_m) < 64:
 			return true
 	return false
@@ -96,7 +97,8 @@ func build_road():
 		var mid: float = s + track.step / 2
 		var y: float = track.height(mid)
 		var rot := Vector3(atan(track.grade(mid)), -Vector2.UP.angle_to(track.tangent(mid)), 0)
-		st.set_normal(Basis.from_euler(rot) * Vector3.UP)
+		var seg_basis := Basis.from_euler(rot)
+		st.set_normal(seg_basis * Vector3.UP)
 		var a: Vector2 = track.points[i]
 		var j: int = (i + 1) % track.points.size()
 		var b: Vector2 = track.points[j]
@@ -113,21 +115,47 @@ func build_road():
 			for corner in [0, 1, 2, 0, 2, 3]:
 				st.set_uv(Vector2(edges[k + int(corner >= 2)], s + track.step if corner in [1, 2] else s))
 				st.add_vertex(corners[corner])
-		for marker in track.terrain.pads:
+		for marker in track.pads:
 			if absf(marker - mid) < 4:
 				part(
 					v3(track.sample_at(mid), y + 0.025),
-					Vector3(15, 0.035, track.step * 0.8),
+					Vector3(15.0, 0.035, track.step * 0.8),
 					"75dfc9",
 					"box",
 					rot
 				)
+		if track.shortcut.has("pad") and absf(track.shortcut.pad - mid) < 4:
+			var pad_lat: float = track.shortcut.side * (track.WIDTH + 2.5)
+			part(
+				v3(track.sample_at(mid, pad_lat), y + 0.025),
+				Vector3(6.5, 0.035, track.step * 0.8),
+				"75dfc9",
+				"box",
+				rot
+			)
+		if track.in_shortcut(mid):
+			var lim: Vector2 = track.lateral_limits(mid)
+			var sc_side: int = track.shortcut.side
+			var outer: float = (lim.y if sc_side > 0 else -lim.x) + 1.16
+			var deck_w: float = maxf(0.5, outer - track.WIDTH)
+			var deck_lat: float = sc_side * (track.WIDTH + deck_w * 0.5)
+			part(
+				v3(track.sample_at(mid, deck_lat), y - 0.03),
+				Vector3(deck_w, 0.08, track.step + 0.15),
+				"4b8677",
+				"box",
+				rot
+			)
 		if track.lip > 0 and mid < track.lip and mid > track.lip - 18:
 			part(v3(track.sample_at(mid), y + 0.035), Vector3(15, 0.04, 0.62), GOLD, "box", rot)
 		for side in [-1, 1]:
-			var pt: Vector2 = track.sample_at(mid, 9.48 * side)
-			var length: float = track.sample_at(s, side * 9.48).distance_to(
-				track.sample_at(s + track.step, side * 9.48)
+			var rail_offset := 9.48
+			if track.in_shortcut(mid) and side == track.shortcut.side:
+				var lim: Vector2 = track.lateral_limits(mid)
+				rail_offset = (lim.y if side > 0 else -lim.x) + 1.64
+			var pt: Vector2 = track.sample_at(mid, rail_offset * side)
+			var length: float = track.sample_at(s, side * rail_offset).distance_to(
+				track.sample_at(s + track.step, side * rail_offset)
 			)
 			part(v3(pt, y + 0.08), Vector3(0.85, 0.48, length + 0.09), "65776d", "box", rot)
 			part(v3(pt, y + 0.89), Vector3(0.36, 0.23, length + 0.13), "84958c", "box", rot)
@@ -139,7 +167,7 @@ func build_road():
 				part(v3(pt, y + 1.36), Vector3(0.61, 0.08, 0.61), GOLD, "box", rot)
 				part(v3(pt, y + 1.55), Vector3(0.64, 0.21, 0.64), "9daaa2", "box", rot)
 			if i % 16 == 0 and not near_tower(mid, side):
-				var pole: Vector3 = v3(pt, y) + Basis.from_euler(rot).x * side * 0.54
+				var pole: Vector3 = v3(pt, y) + seg_basis.x * side * 0.54
 				part(pole + Vector3.UP * 3, Vector3(0.09, 6, 0.09), "643b25")
 				part(pole + Vector3.UP * 6, Vector3.ONE * 0.28, GOLD, "ball")
 				part(
@@ -165,7 +193,7 @@ func build_road():
 				for z in [-0.8, 0.45]:
 					for h in [-1, 1]:
 						var loc := (
-							v3(pt, y + 1.75 + h * 0.35) + Basis.from_euler(rot) * Vector3(-side * 0.15, 0, z)
+							v3(pt, y + 1.75 + h * 0.35) + seg_basis * Vector3(-side * 0.15, 0, z)
 						)
 						part(loc, Vector3(0.09, 1, 0.32), GOLD, "box", rot + Vector3(-0.68 * h, 0, 0))
 	var road := MeshInstance3D.new()
@@ -180,10 +208,11 @@ func build_road():
 		var grain := Image.create_from_data(256, 256, false, Image.FORMAT_L8, pixels)
 		grain.generate_mipmaps()
 		aggregate = ImageTexture.create_from_image(grain)
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://src/visual/flagstone.gdshader")
-	mat.set_shader_parameter("aggregate", aggregate)
-	road.material_override = mat
+	if not road_mat:
+		road_mat = ShaderMaterial.new()
+		road_mat.shader = preload("res://src/visual/flagstone.gdshader")
+		road_mat.set_shader_parameter("aggregate", aggregate)
+	road.material_override = road_mat
 	add_child(road)
 	for x in 24:
 		for z in 3:
@@ -239,8 +268,8 @@ func gate(center: Vector3, rot: Vector3, sector: int):
 		)
 
 
-func build_car(paint: String, model: int, helmet: int, label: String, ghost := false):
-	var kart := KartView.new(paint, model, helmet, label, ghost)
+func build_car(paint: String, model: int, helmet: int, label: String, ghost := false, driver := 0):
+	var kart := KartView.new(paint, model, helmet, label, ghost, driver)
 	add_child(kart)
 	karts.append(kart)
 
@@ -260,7 +289,7 @@ func clear_grid():
 	spills.clear()
 
 
-func prepare_grid(race, paint, helmet, ghost, users := [], slot := 0):
+func prepare_grid(race, outfits: Array, ghost: bool, users := [], slot := 0):
 	clear_grid()
 	for d in race.drivers:
 		var name_tag: String = race.NAMES[d.id] if d.id else ""
@@ -268,21 +297,26 @@ func prepare_grid(race, paint, helmet, ghost, users := [], slot := 0):
 			name_tag = users[d.id] if d.id != slot else ""
 		if name_tag and race.teams:
 			name_tag = ("◆ " if d.id % 2 == 0 else "● ") + name_tag
-		var color: String = race.COLORS[d.id if d.id else paint]
+		var outfit: Vector4i
+		if users or not d.id:
+			outfit = outfits[d.id]
+		else:
+			outfit = Vector4i(d.car.model, d.id, d.id % 2, d.id % 4)
 		if race.teams:
-			color = race.COLORS[3 if d.id % 2 == 0 else 1]
-		build_car(color, d.car.model, d.id % 2 if d.id else helmet, name_tag)
+			outfit.y = 3 if d.id % 2 == 0 else 1
+		build_car(race.COLORS[outfit.y], outfit.x, outfit.z, name_tag, false, outfit.w)
 	if ghost:
 		build_car("7eeed4", race.drivers[0].car.model, 0, "最佳", true)
 	for box in race.boxes:
 		var node := Node3D.new()
 		add_child(node)
 		node.position = v3(box.pos, box.height + 1.14)
-		part(Vector3.ZERO, Vector3(1.15, 1.45, 1.15), "2e9781", "ball", Vector3.ZERO, node)
-		for h in [-0.59, 0.0, 0.59]:
-			var radius := 1.21 if h == 0 else 0.81
-			part(Vector3.UP * h, Vector3(radius, 0.105, radius), GOLD, "wheel", Vector3.ZERO, node)
-		part(Vector3.ZERO, Vector3(0.09, 1.53, 1.19), WHITE, "box", Vector3.ZERO, node)
+		if not assemblies.has("crate"):
+			part(Vector3.ZERO, Vector3(1.15, 1.45, 1.15), "2e9781", "ball", Vector3.ZERO, node)
+			for h in [-0.59, 0.0, 0.59]:
+				var radius := 1.21 if h == 0 else 0.81
+				part(Vector3.UP * h, Vector3(radius, 0.105, radius), GOLD, "wheel", Vector3.ZERO, node)
+			part(Vector3.ZERO, Vector3(0.09, 1.53, 1.19), WHITE, "box", Vector3.ZERO, node)
 		combine(node, "crate")
 		crates.append(node)
 
@@ -293,13 +327,18 @@ func sync(race, active: bool, ghost: PackedVector4Array, dt: float):
 	for d in race.drivers:
 		var k = karts[d.id]
 		var m = d.car
-		k.visible = not d.finish or race.mode == race.TRIAL
+		var show: bool = not d.finish or race.mode == race.TRIAL
+		k.visible = show
+		if not show:
+			if k.fire.visible or k.smoke[0].emitting:
+				k.drive(m, dt, false, 0.0)
+			continue
 		k.position = v3(m.pos, m.altitude)
 		k.rotation = Vector3(m.pitch, -m.travel - m.slip, 0)
 		var side := 0.0
 		if m.wall > 0:
 			side = (m.pos - track.sample_at(m.distance)).dot(track.tangent(m.distance).rotated(PI / 2))
-		k.drive(m, dt, active and k.visible, side)
+		k.drive(m, dt, active, side)
 		k.shield.visible = d.shield > 0 or d.safe > 0
 		if active:
 			if k.visible and m.drift and not m.airborne:
@@ -316,19 +355,25 @@ func sync(race, active: bool, ghost: PackedVector4Array, dt: float):
 			body.position = Vector3(p.x, p.w, p.z)
 			body.rotation.y = -lerp_angle(ghost[i].y, ghost[i + 1].y, frame - i)
 	for i in crates.size():
-		crates[i].visible = race.boxes[i].timer <= 0
-		crates[i].rotation.y = race.elapsed * 1.8
+		var show: bool = race.boxes[i].timer <= 0
+		crates[i].visible = show
+		if show:
+			crates[i].rotation.y = race.elapsed * 1.8
+	sync_spills(race.traps)
+
+
+func sync_spills(traps: Dictionary):
 	for id in spills.keys():
-		if not race.traps.has(id):
-			spills[id].free()
+		if not traps.has(id):
+			spills[id].queue_free()
 			spills.erase(id)
-	for id in race.traps:
+	for id in traps:
 		if spills.has(id):
 			continue
 		var node := Node3D.new()
 		add_child(node)
 		spills[id] = node
-		node.position = v3(race.traps[id].pos, race.traps[id].height + 0.06)
+		node.position = v3(traps[id].pos, traps[id].height + 0.06)
 		part(Vector3.ZERO, Vector3(4.8, 0.08, 4.8), "975881", "wheel", Vector3.ZERO, node)
 
 
@@ -337,9 +382,10 @@ func trace_wheels(id: int, kart: Node3D, distance: float):
 	if contacts.has(id) and rear.distance_squared_to(contacts[id][0]) < 0.36:
 		return
 	var points := PackedVector3Array([rear])
+	var base_y: float = track.height(distance) + 0.035
 	for side in [-1, 1]:
 		var point: Vector3 = rear + kart.basis.x * (side * 0.92)
-		point.y = track.height(track.project(Vector2(point.x, point.z), distance)) + 0.035
+		point.y = base_y
 		points.append(point)
 	if contacts.has(id) and rear.distance_squared_to(contacts[id][0]) < 16:
 		for i in [1, 2]:

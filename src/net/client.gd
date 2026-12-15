@@ -1,7 +1,6 @@
 extends "res://src/net/transport.gd"
 const Room = preload("res://src/net/room.gd")
 const Session = preload("res://src/race/session.gd")
-const Motor = preload("res://src/kart/motor.gd")
 const Circuit = preload("res://src/track/circuit.gd")
 var state := "connecting"
 var error := ""
@@ -12,9 +11,12 @@ var contacts := {}
 var offers := {}
 var team := ""
 var social_notice := ""
+var chats := []
 var room_code := ""
 var route := 0
 var users := []
+var outfit := Vector4i.ZERO
+var outfits := []
 var ready := []
 var serial := 0
 var seq := 0
@@ -102,11 +104,16 @@ func receive(id: int, msg: Array):
 					"login",
 					PROTOCOL,
 					key.save_to_string(true),
-					crypto.sign(HashingContext.HASH_SHA256, msg[2], key)
+					crypto.sign(HashingContext.HASH_SHA256, msg[2], key),
+					outfit
 				]
 			)
 		"error":
 			fail(msg[1])
+		"chat":
+			chats.append("%s: %s" % [msg[1], msg[2]])
+			if chats.size() > 4:
+				chats.pop_front()
 		"contacts":
 			contacts = msg[1]
 			offers = msg[2]
@@ -122,6 +129,7 @@ func receive(id: int, msg: Array):
 			state = "queue" if info.queue >= 0 else "lobby"
 			if state == "queue":
 				offers.clear()
+			chats.clear()
 		"offer":
 			room_code = msg[1]
 			route = msg[2]
@@ -136,6 +144,8 @@ func receive(id: int, msg: Array):
 				loaded = msg[2]
 		"room":
 			offers.clear()
+			if room_code != msg[1]:
+				chats.clear()
 			room_code = msg[1]
 			route = msg[2]
 			users = msg[3]
@@ -149,7 +159,8 @@ func receive(id: int, msg: Array):
 			ranked = msg[4]
 			rules = msg[5]
 			slot = users.find(identity)
-			race = Session.new(Circuit.new(route), rules.mode, rules.laps, 0, users.size(), 0, Motor.DEFAULTS)
+			outfits = msg[6]
+			race = Room.create_race(Circuit.new(route), rules.mode, rules.laps, users.size())
 			frame = -1
 			loaded = 0
 			seq = 0

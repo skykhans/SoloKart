@@ -4,10 +4,11 @@ const Room = preload("res://src/net/room.gd")
 const Circuit = preload("res://src/track/circuit.gd")
 var digest := simulation_digest()
 var league: League
-var tracks := [Circuit.new(0), Circuit.new(1), Circuit.new(2)]
+var tracks := [null, null, null]
 var pending := {}
 var ids := {}
 var online := {}
+var outfits := {}
 var rooms := {}
 var membership := {}
 var reports := {}
@@ -31,8 +32,22 @@ func challenge(client: int):
 	send(client, ["challenge", PROTOCOL, pending[client], digest])
 
 
+static func valid_outfit(value) -> bool:
+	const Profile = preload("res://src/data/profile.gd")
+	return (
+		value is Vector4i
+		and value.x >= 0 and value.x < Room.Motor.MODELS.size()
+		and value.y >= 0 and value.y < Profile.PAINTS.size()
+		and value.z >= 0 and value.z < Profile.HELMET_PRICES.size()
+		and value.w >= 0 and value.w < Profile.DRIVERS.size()
+	)
+
+
 func login(client: int, msg: Array):
-	if msg.size() != 4 or msg[1] != PROTOCOL or not msg[2] is String or not msg[3] is PackedByteArray:
+	if msg.size() != 5 or msg[1] != PROTOCOL or not msg[2] is String or not msg[3] is PackedByteArray:
+		return
+	if not valid_outfit(msg[4]):
+		send(client, ["error", "车库外观配置无效"])
 		return
 	var key := CryptoKey.new()
 	if key.load_from_string(msg[2], true) != OK:
@@ -47,6 +62,7 @@ func login(client: int, msg: Array):
 	league.register(id)
 	ids[client] = id
 	online[id] = client
+	outfits[id] = msg[4]
 	if reports.has(id):
 		send(client, reports[id].packet)
 	elif membership.has(id):
@@ -61,6 +77,7 @@ func drop(client: int):
 		return
 	var id: String = ids[client]
 	online.erase(id)
+	outfits.erase(id)
 	clear_invitations(id)
 	ids.erase(client)
 	if not reports.has(id):
@@ -174,12 +191,15 @@ func join_room(id: String, room: Room):
 
 
 func begin_for(id: String, room: Room):
-	send(online[id], ["begin", room.serial, room.route, room.users, room.ranked, room.rules()])
+	send(online[id], ["begin", room.serial, room.route, room.users, room.ranked, room.rules(), room.outfits])
 
 
 func launch(room: Room):
 	revoke(room)
 	serial += 1
+	if not tracks[room.route]:
+		tracks[room.route] = Circuit.new(room.route)
+	room.outfits = room.users.map(func(id): return outfits[id])
 	room.begin(tracks[room.route], serial)
 	for id in room.users:
 		begin_for(id, room)
@@ -248,6 +268,9 @@ func invite_driver(id: String, room: Room, other: String):
 		return
 	if room.users.size() >= 8:
 		contacts(id, "房间已满")
+		return
+	if id in league.players[other].get("blocked", []):
+		contacts(id, "对方已屏蔽来自你的邀请")
 		return
 	room.invitations[other] = 30.0
 	contacts(other, "收到房间邀请，请在 30 秒内回应")
@@ -319,6 +342,12 @@ func receive(client: int, msg: Array):
 	if room:
 		if action == "room_invite" and id == room.owner:
 			invite_driver(id, room, arg)
+			return
+		if action == "chat" and not arg.is_empty():
+			var text := arg.left(40)
+			for peer_id in room.users:
+				if id not in league.players[peer_id].get("blocked", []):
+					send(online[peer_id], ["chat", id, text])
 			return
 		if action == "ready":
 			if id in room.ready:

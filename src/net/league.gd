@@ -55,7 +55,8 @@ func register(id: String):
 	if players.has(id):
 		return
 	players[id] = {
-		"points": 1000, "games": 0, "stars": 0, "friends": [], "requests": [], "team": "", "invites": []
+		"points": 1000, "games": 0, "stars": 0, "friends": [], "requests": [],
+		"team": "", "invites": [], "blocked": [], "reports": 0
 	}
 	save()
 
@@ -161,12 +162,32 @@ func social(id: String, action: String, target: String) -> String:
 			var q = players[target]
 			match action:
 				"friend":
+					var p_blocked: Array = p.get("blocked", [])
+					var q_blocked: Array = q.get("blocked", [])
+					if id in q_blocked or target in p_blocked:
+						return "已屏蔽对方，无法发送好友申请"
 					if target in p.requests:
 						p.requests.erase(target)
 						p.friends.append(target)
 						q.friends.append(id)
 					elif id not in q.requests and target not in p.friends:
 						q.requests.append(id)
+				"block":
+					if not p.has("blocked"):
+						p["blocked"] = []
+					if target in p.blocked:
+						p.blocked.erase(target)
+					else:
+						p.blocked.append(target)
+						p.friends.erase(target)
+						q.friends.erase(id)
+						p.requests.erase(target)
+						q.requests.erase(id)
+						p.invites.erase(target)
+				"report":
+					q["reports"] = q.get("reports", 0) + 1
+					save()
+					return "已提交举报记录"
 				"remove":
 					p.friends.erase(target)
 					q.friends.erase(id)
@@ -207,5 +228,6 @@ func summary(id: String) -> Dictionary:
 		"requests": p.requests,
 		"team": p.team,
 		"roster": roster,
-		"invites": p.invites
+		"invites": p.invites,
+		"blocked": p.get("blocked", [])
 	}

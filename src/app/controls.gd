@@ -19,14 +19,27 @@ const PAD := [
 	JOY_BUTTON_LEFT_SHOULDER
 ]
 const BUTTONS := ["RT", "LT", "摇杆左", "摇杆右", "A", "RB", "RB", "X", "Y", "LB"]
+const PAD_NAMES := {
+	JOY_BUTTON_A: "A",
+	JOY_BUTTON_B: "B",
+	JOY_BUTTON_X: "X",
+	JOY_BUTTON_Y: "Y",
+	JOY_BUTTON_LEFT_SHOULDER: "LB",
+	JOY_BUTTON_RIGHT_SHOULDER: "RB",
+	JOY_BUTTON_LEFT_STICK: "LS",
+	JOY_BUTTON_RIGHT_STICK: "RS"
+}
 const RESERVED := [KEY_ESCAPE, KEY_R, KEY_F1, KEY_F2, KEY_F11, KEY_M, KEY_ENTER, KEY_KP_ENTER]
 var keys := DEFAULTS.duplicate()
+var pad_buttons := PAD.duplicate()
 var pad := false
+var pad_device := 0
 var waiting := -1
 
 
-func configure(bindings: Array):
+func configure(bindings: Array, joy_bindings: Array = PAD):
 	keys = bindings.duplicate()
+	pad_buttons = joy_bindings.duplicate()
 	for i in ACTIONS.size():
 		var action: StringName = ACTIONS[i]
 		if InputMap.has_action(action):
@@ -39,9 +52,9 @@ func configure(bindings: Array):
 			var key := InputEventKey.new()
 			key.keycode = code
 			InputMap.action_add_event(action, key)
-		if PAD[i] >= 0:
+		if pad_buttons[i] >= 0:
 			var button := InputEventJoypadButton.new()
-			button.button_index = PAD[i]
+			button.button_index = pad_buttons[i]
 			InputMap.action_add_event(action, button)
 		elif i < 2:
 			var trigger := InputEventJoypadMotion.new()
@@ -58,18 +71,58 @@ func bind(code: int) -> String:
 			return "该键已用于" + LABELS[i]
 	keys[waiting] = code
 	waiting = -1
-	configure(keys)
+	configure(keys, pad_buttons)
 	return ""
+
+
+static func pad_conflict(buttons: Array, index: int, btn: int) -> int:
+	for i in range(4, buttons.size()):
+		if i != index and buttons[i] == btn and not (i in [5, 6] and index in [5, 6]):
+			return i
+	return -1
+
+
+static func valid_pad(buttons: Array) -> bool:
+	if buttons.size() != PAD.size():
+		return false
+	for i in buttons.size():
+		var btn = buttons[i]
+		if btn is not int:
+			return false
+		if i < 4:
+			if btn != -1:
+				return false
+		elif btn not in PAD_NAMES or btn == JOY_BUTTON_B:
+			return false
+	return true
+
+
+func bind_pad(btn: int) -> String:
+	if waiting < 4:
+		return "油门、刹车与转向固定使用扳机和左摇杆"
+	if not PAD_NAMES.has(btn) or btn == JOY_BUTTON_B:
+		return "该手柄按键用于菜单或系统"
+	var conflict := pad_conflict(pad_buttons, waiting, btn)
+	if conflict >= 0:
+		return "该按键已用于" + LABELS[conflict]
+	pad_buttons[waiting] = btn
+	waiting = -1
+	configure(keys, pad_buttons)
+	return ""
+
+
+func pad_label(i: int) -> String:
+	return BUTTONS[i] if i < 4 else PAD_NAMES[pad_buttons[i]]
 
 
 func label(i: int) -> String:
 	if pad:
-		return BUTTONS[i]
+		return pad_label(i)
 	return OS.get_keycode_string(keys[i])
 
 
 func steering(sensitivity: int) -> float:
-	var stick := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	var stick := Input.get_joy_axis(pad_device, JOY_AXIS_LEFT_X)
 	if absf(stick) > 0.16:
 		return clampf(signf(stick) * (absf(stick) - 0.16) / 0.84 * sensitivity * 0.1, -1, 1)
 	return Input.get_axis("left", "right")

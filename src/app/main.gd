@@ -37,7 +37,10 @@ const FLAGS := {
 	"静音": "mute",
 	"动态阴影": "shadows",
 	"加速视野": "fx",
-	"自动油门": "auto"
+	"自动油门": "auto",
+	"反向赛道": "reverse",
+	"色觉辅助": "colorblind",
+	"镜头抖动": "cam_shake"
 }
 const Server = preload("res://src/net/server.gd")
 var server: Server
@@ -45,12 +48,15 @@ const OnlineType = preload("res://src/net/online.gd")
 var online: OnlineType
 var profile := Profile.new()
 var cfg := profile.data
-var tracks := [Circuit.new(0), Circuit.new(1), Circuit.new(2)]
+var tracks := [null, null, null, null, null, null]
+var instance_lock := PacketPeerUDP.new()
+var preview_key := ""
 var race: Session
 var world: Scenery
 var camera: Camera3D
 const HudType = preload("res://src/ui/hud.gd")
 var hud: HudType
+var nick_field := LineEdit.new()
 const SoundType = preload("res://src/audio/race_audio.gd")
 var sound: SoundType
 var page := "home"
@@ -58,6 +64,8 @@ var cursor := 0
 var rows := []
 var tune_return := "home"
 var paint := 0
+var driver_sel := 0
+var helmet_sel := 0
 var ghost := PackedVector4Array()
 var countdown := 0.0
 var start_boost := false
@@ -92,16 +100,30 @@ func _ready():
 	camera = Camera3D.new()
 	hud = HudType.new()
 	sound = SoundType.new()
+	configure_instance(args)
 	profile.load_data()
-	controls.configure(cfg.bindings)
+	controls.configure(cfg.bindings, cfg.pad_bindings)
 	paint = cfg.paint
 	camera.far = 720
 	add_child(camera)
 	add_child(sound)
 	add_child(hud)
 	add_child(online)
+	nick_field.position = Vector2(140, 177)
+	nick_field.size = Vector2(344, 34)
+	nick_field.max_length = 16
+	nick_field.placeholder_text = "输入车手昵称"
+	nick_field.add_theme_font_size_override("font_size", 19)
+	nick_field.add_theme_font_override("font", hud.font)
+	nick_field.add_theme_color_override("font_color", hud.GOLD)
+	nick_field.add_theme_color_override("caret_color", hud.CYAN)
+	nick_field.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	nick_field.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	nick_field.visible = false
+	nick_field.text_submitted.connect(func(_text): nick_field.release_focus())
+	hud.add_child(nick_field)
 	settings()
-	open("home")
+	open("onboard" if not cfg.onboarded and DisplayServer.get_name() != "headless" else "home")
 
 
 func settings():
@@ -127,44 +149,99 @@ func update_antialiasing():
 	get_viewport().msaa_3d = Viewport.MSAA_4X if cfg.quality == 2 or closeup else Viewport.MSAA_DISABLED
 
 
-func load_course(index: int):
-	if world and world.track.index == index:
+func configure_instance(args: PackedStringArray):
+	for arg in args:
+		if arg.begins_with("--instance="):
+			var tag := arg.trim_prefix("--instance=").validate_filename()
+			if not tag.is_empty():
+				profile.path = "user://practice_%s.cfg" % tag
+				online.key_file = "user://online_%s.key" % tag
+			return
+	if DisplayServer.get_name() == "headless":
 		return
+	for slot in 16:
+		if instance_lock.bind(29500 + slot, "127.0.0.1") == OK:
+			if slot > 0:
+				profile.path = "user://practice_%d.cfg" % slot
+				online.key_file = "user://online_%d.key" % slot
+			return
+
+
+func get_track(index: int, rev := false):
+	var slot := index + (3 if rev else 0)
+	if not tracks[slot]:
+		tracks[slot] = Circuit.new(index, rev)
+	return tracks[slot]
+
+
+func load_course(index: int, rev := false):
+	if world and world.track.index == index and world.track.reversed == rev:
+		return
+	preview_key = ""
 	if world:
 		world.free()
 	world = Scenery.new()
 	add_child(world)
-	world.build(tracks[index])
+	world.build(get_track(index, rev))
 	world.sun.shadow_enabled = cfg.shadows
 
 
+func garage_cost() -> int:
+	var cost: int = 0 if paint in cfg.owned else Profile.PRICES[paint]
+	if driver_sel not in cfg.owned_drivers:
+		cost += Profile.DRIVER_PRICES[driver_sel]
+	if helmet_sel not in cfg.owned_helmets:
+		cost += Profile.HELMET_PRICES[helmet_sel]
+	return cost
+
+
 func preview():
-	load_course(cfg.route)
+	var rev: bool = cfg.reverse and cfg.mode != Session.CUP
+	load_course(cfg.route, rev)
+	var d_idx: int = driver_sel if page == "garage" else cfg.driver
+	var h_idx: int = helmet_sel if page == "garage" else cfg.helmet
+	var key := "%d_%d_%d_%d_%d_%d" % [cfg.route, int(rev), paint, cfg.model, h_idx, d_idx]
+	if key == preview_key and world.karts.size() == 1:
+		return
+	preview_key = key
 	world.clear_grid()
-	world.build_car(Session.COLORS[paint], cfg.model, cfg.helmet, "")
+	world.build_car(Session.COLORS[paint], cfg.model, h_idx, "", false, d_idx)
 	world.karts[0].position.z = 9
 
 
 func open(next: String):
 	page = next
 	hud.focus_until = 0
+	nick_field.visible = page == "onboard"
+	if page == "onboard":
+		nick_field.text = cfg.nickname
+	else:
+		nick_field.release_focus()
+	if page != "network" and online.field.visible:
+		online.field.visible = false
+		online.field.release_focus()
 	hud.buttons.clear()
 	sound.soundtrack(
 		race != null and page not in ["home", "school", "practice", "report", "result"], cfg.music
 	)
 	cursor = 0
 	notice_time = 0
-	if page in ["home", "school", "practice"]:
+	if page in ["home", "school", "practice", "onboard"]:
 		course = null
 		race = null
 		ghost.clear()
 		paint = cfg.paint
+		driver_sel = cfg.driver
+		helmet_sel = cfg.helmet
 		preview()
 	if page == "garage":
 		paint = cfg.paint
+		driver_sel = cfg.driver
+		helmet_sel = cfg.helmet
 		preview()
 	update_antialiasing()
 	refresh()
+	hud.layout()
 
 
 func refresh():
@@ -183,6 +260,7 @@ func refresh():
 			rows = ["开始比赛", "比赛模式"]
 			if cfg.mode != Session.CUP:
 				rows.append("赛道")
+				rows.append("反向赛道")
 			if cfg.mode != Session.CUP or not cfg.cup:
 				rows.append("比赛圈数")
 				if cfg.mode != Session.TRIAL:
@@ -192,22 +270,29 @@ func refresh():
 			if cfg.mode == Session.TRIAL:
 				rows.append("个人幽灵")
 			rows.append("返回大厅")
+		"onboard":
+			rows = ["车手昵称", "选择车手", "初始赛车", "完成创建", "跳过引导"]
 		"garage":
-			rows = ["赛车", "冠饰", "涂装", "装备涂装" if paint in cfg.owned else "购买并装备", "返回大厅"]
+			rows = ["赛车", "车手", "冠饰", "涂装", "装备涂装" if garage_cost() == 0 else "购买并装备", "返回大厅"]
 		"buy":
 			rows = ["取消", "确认购买"]
 		"settings":
 			rows = ["画面设置", "操作设置", "音量", "音乐", "静音", "自动油门", "返回大厅"]
 		"controls":
-			rows = ["键盘改键", "手柄灵敏度", "手柄震动", "还原键位", "返回设置"]
+			rows = ["按键设置", "手柄灵敏度", "手柄震动", "还原键位", "返回设置"]
 		"bindings":
 			rows = (
 				Controls.LABELS.slice(binding_page * 5, binding_page * 5 + 5)
 				+ ["下一页" if binding_page == 0 else "上一页", "返回操作设置"]
 			)
 		"video":
-			rows = ["全屏", "窗口分辨率", "画质", "动态阴影", "加速视野", "垂直同步", "帧率上限", "返回设置"]
-		"profile", "guide":
+			rows = ["全屏", "窗口分辨率", "画质", "动态阴影", "垂直同步", "帧率上限", "显示辅助", "返回设置"]
+		"display":
+			rows = ["加速视野", "镜头抖动", "色觉辅助", "界面缩放", "返回画面设置"]
+		"profile":
+			profile.refresh_quests()
+			rows = ["领取任务奖励", "新手引导", "返回大厅"]
+		"guide":
 			rows = ["返回大厅"]
 		"pause":
 			rows = ["继续比赛", "驾驶调校", "重新开赛", "退出本局"]
@@ -225,6 +310,8 @@ func refresh():
 			rows = ["再来一局", "赛事设置", "返回大厅"]
 			if race.mode == Session.CUP:
 				rows = ["下一站" if cfg.cup else "再战巡回杯", "返回大厅"]
+			if race.replay and race.replay.frames.size() > 1:
+				rows.insert(rows.size() - 1, "观看回放")
 		_:
 			rows = []
 
@@ -232,16 +319,18 @@ func refresh():
 func value(row: String) -> String:
 	if row in Controls.LABELS:
 		var index := Controls.LABELS.find(row)
-		return "请按新键" if index == controls.waiting else OS.get_keycode_string(controls.keys[index])
+		return "请按新键" if index == controls.waiting else controls.label(index)
 	if row == "手柄灵敏度":
 		return "%d%%" % (cfg.sensitivity * 10)
+	if row == "界面缩放":
+		return "%d%%" % (cfg.ui_scale * 10)
 	if row == "榜单类型":
 		return online.board_title()
 	if row == "匹配玩法":
 		return Session.MODES[online.quick_mode]
 	if row == "选择联系人":
 		return online.contact() if online.contact() else "暂无联系人"
-	if row == "选择车手":
+	if page == "network" and row == "选择车手":
 		return online.selected()
 	match row:
 		"训练赛道":
@@ -262,12 +351,18 @@ func value(row: String) -> String:
 			return Profile.LEVELS[cfg.level]
 		"参赛车辆":
 			return str(cfg.count)
-		"赛车":
+		"赛车", "初始赛车":
 			return Motor.MODELS[cfg.model].title
+		"车手":
+			return Profile.DRIVERS[driver_sel if page == "garage" else cfg.driver]
+		"选择车手":
+			return Profile.DRIVERS[cfg.driver]
+		"车手昵称":
+			return ""
 		"涂装":
 			return Profile.PAINTS[paint]
 		"冠饰":
-			return ["青玉簪", "鎏金冠"][cfg.helmet]
+			return ["青玉簪", "鎏金冠"][helmet_sel if page == "garage" else cfg.helmet]
 		"画质":
 			return ["流畅", "标准", "精细"][cfg.quality]
 		"窗口分辨率":
@@ -298,12 +393,12 @@ func adjust(row: String, dir: int):
 	if row == "选择联系人":
 		online.cycle_contact(dir)
 		return
-	if row == "选择车手":
+	if page == "network" and row == "选择车手":
 		online.target += dir
 		return
 	match row:
 		"训练赛道":
-			practice_route = posmod(practice_route + dir, tracks.size())
+			practice_route = posmod(practice_route + dir, Circuit.NAMES.size())
 			return
 		"起始区段":
 			practice_gate = posmod(practice_gate + dir, 4)
@@ -319,6 +414,7 @@ func adjust(row: String, dir: int):
 			if cfg.mode in [2, 3] and cfg.count % 2:
 				cfg.count += 1
 			refresh()
+			preview()
 		"赛道":
 			cfg.route = posmod(cfg.route + dir, 3)
 			preview()
@@ -329,14 +425,21 @@ func adjust(row: String, dir: int):
 		"参赛车辆":
 			var step := 2 if cfg.mode in [2, 3] else 1
 			cfg.count = 2 + posmod(cfg.count - 2 + step * dir, 6 + step)
-		"赛车":
+		"赛车", "初始赛车":
 			cfg.model = posmod(cfg.model + dir, Motor.MODELS.size())
+		"车手":
+			driver_sel = posmod(driver_sel + dir, Profile.DRIVERS.size())
+		"选择车手":
+			cfg.driver = posmod(cfg.driver + dir, Profile.DRIVERS.size())
 		"冠饰":
-			cfg.helmet = 1 - cfg.helmet
+			helmet_sel = 1 - helmet_sel
 		"涂装":
 			paint = posmod(paint + dir, 8)
 		"手柄灵敏度":
 			cfg.sensitivity = clampi(cfg.sensitivity + dir, 5, 15)
+		"界面缩放":
+			cfg.ui_scale = clampi(cfg.ui_scale + dir, 8, 12)
+			hud.layout()
 		"画质":
 			cfg.quality = posmod(cfg.quality + dir, 3)
 		"窗口分辨率":
@@ -357,8 +460,10 @@ func adjust(row: String, dir: int):
 				cfg.tune[cursor] = clampf(snappedf(cfg.tune[cursor] + dir * 0.05, 0.05), 0.55, 1.55)
 			elif row in FLAGS:
 				cfg[FLAGS[row]] = not cfg[FLAGS[row]]
-	if page == "garage" and row in ["赛车", "冠饰", "涂装"]:
+	if page in ["garage", "onboard"] and row in ["赛车", "初始赛车", "车手", "选择车手", "冠饰", "涂装"]:
 		refresh()
+		preview()
+	elif page == "setup" and row == "反向赛道":
 		preview()
 	if row in ["全屏", "音量", "静音", "动态阴影", "画质", "垂直同步", "窗口分辨率", "帧率上限"]:
 		settings()
@@ -397,7 +502,7 @@ func start():
 			if cfg.cup:
 				for k in ["route", "model", "level", "laps"]:
 					cfg[k] = cfg.cup[k]
-		load_course(cfg.route)
+		load_course(cfg.route, cfg.reverse and cfg.mode != Session.CUP)
 		race = Session.new(
 			world.track,
 			cfg.mode,
@@ -407,10 +512,13 @@ func start():
 			cfg.model,
 			cfg.tune
 		)
+		race.replay = Session.Replay.new()
+		race.replay.capture(race)
 	race.drivers[0].car.automatic = cfg.auto
 	race.comparison = profile.cfg.get_value("splits", profile.key(), []) if race.mode == Session.TRIAL else []
 	ghost = profile.ghost() if race.mode == Session.TRIAL else PackedVector4Array()
-	world.prepare_grid(race, cfg.paint, cfg.helmet, not ghost.is_empty())
+	preview_key = ""
+	world.prepare_grid(race, [profile.outfit()], not ghost.is_empty())
 	world.sync(race, false, ghost, 0)
 	cam_angle = race.drivers[0].car.travel
 	countdown = 0.0 if race.mode == Session.PRACTICE else 3.0
@@ -428,6 +536,8 @@ func back():
 			open("school")
 		"bindings":
 			open("controls")
+		"display":
+			open("video")
 		"controls", "video":
 			open("settings")
 		"network":
@@ -442,10 +552,12 @@ func back():
 			open(tune_return)
 		"leave":
 			open("pause")
+		"replay":
+			open("result")
 		"buy":
 			page = "garage"
-			cursor = 2
 			refresh()
+			cursor = maxi(0, rows.find("购买并装备"))
 		_:
 			open("home")
 
@@ -462,7 +574,7 @@ func activate():
 		"自由训练":
 			open("practice")
 		"进入训练场":
-			practice_mark = practice_gate * tracks[practice_route].length_m / 4
+			practice_mark = practice_gate * get_track(practice_route).length_m / 4
 			start()
 		"驾驶学院", "返回学院":
 			if lesson >= Academy.CAREER:
@@ -477,17 +589,34 @@ func activate():
 			start()
 		"快速开赛", "开始比赛", "再来一局", "下一站", "再战巡回杯", "重新开赛":
 			start()
+		"观看回放":
+			race.replay.seek(0)
+			race.replay.paused = false
+			world.marks.visible_instance_count = 0
+			watch = 0
+			open("replay")
 		"赛事设置":
 			open("setup")
 		"车库与涂装":
 			open("garage")
 		"操作指南":
 			open("guide")
+		"新手引导":
+			open("onboard")
+		"完成创建", "跳过引导":
+			var typed := nick_field.text.strip_edges()
+			if row == "完成创建" and not typed.is_empty():
+				cfg.nickname = typed
+			cfg.onboarded = true
+			profile.save()
+			open("home")
+		"车手昵称":
+			nick_field.grab_focus()
 		"车手档案":
 			open("profile")
 		"操作设置", "返回操作设置":
 			open("controls")
-		"键盘改键":
+		"按键设置":
 			binding_page = 0
 			open("bindings")
 		"下一页", "上一页":
@@ -495,12 +624,15 @@ func activate():
 			open("bindings")
 		"还原键位":
 			cfg.bindings = Controls.DEFAULTS.duplicate()
-			controls.configure(cfg.bindings)
+			cfg.pad_bindings = Controls.PAD.duplicate()
+			controls.configure(cfg.bindings, cfg.pad_bindings)
 			profile.save()
 			notice = "已恢复默认键位"
 			notice_time = 2
-		"画面设置":
+		"画面设置", "返回画面设置":
 			open("video")
+		"显示辅助":
+			open("display")
 		"系统设置", "返回设置":
 			open("settings")
 		"继续比赛":
@@ -531,20 +663,31 @@ func activate():
 			open("quit")
 		"确认退出":
 			get_tree().quit()
+		"领取任务奖励":
+			var reward := profile.claim_quests()
+			notice = "已领取 %d 金币" % reward if reward > 0 else "暂无可领取的每日任务奖励"
+			notice_time = 2.0
 		"购买并装备":
-			if cfg.coins >= Profile.PRICES[paint]:
+			if cfg.coins >= garage_cost():
 				open("buy")
 			else:
-				notice = "金币不足，完成对战可获得金币"
+				notice = "金币不足，完成对战或每日任务可获得金币"
 				notice_time = 2
 		"确认购买", "装备涂装":
 			if row == "确认购买":
-				cfg.coins -= Profile.PRICES[paint]
-				cfg.owned.append(paint)
+				cfg.coins -= garage_cost()
+				if paint not in cfg.owned:
+					cfg.owned.append(paint)
+				if driver_sel not in cfg.owned_drivers:
+					cfg.owned_drivers.append(driver_sel)
+				if helmet_sel not in cfg.owned_helmets:
+					cfg.owned_helmets.append(helmet_sel)
 			cfg.paint = paint
+			cfg.driver = driver_sel
+			cfg.helmet = helmet_sel
 			profile.save()
 			open("garage")
-			notice = "涂装已装备"
+			notice = "搭配已装备"
 			notice_time = 1.6
 		_:
 			adjust(row, 1)
@@ -556,9 +699,16 @@ func _notification(what):
 
 
 func _input(e):
+	if nick_field.has_focus() and e is InputEventKey:
+		if e.pressed and e.keycode in [KEY_ESCAPE, KEY_DOWN, KEY_UP]:
+			nick_field.release_focus()
+			if e.keycode == KEY_ESCAPE:
+				return
+		else:
+			return
 	if e is InputEventMouseMotion:
 		hud.mouse_mode = true
-		hud.pointer = e.position
+		hud.pointer = hud.get_global_transform().affine_inverse() * e.position
 		return
 	if e is InputEventKey and e.pressed:
 		controls.pad = false
@@ -567,6 +717,7 @@ func _input(e):
 		or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.3)
 	):
 		controls.pad = true
+		controls.pad_device = e.device
 	if controls.waiting >= 0:
 		if (
 			(e is InputEventJoypadButton and e.button_index == JOY_BUTTON_B)
@@ -579,17 +730,24 @@ func _input(e):
 			if not notice:
 				cfg.bindings = controls.keys.duplicate()
 				profile.save()
+		elif e is InputEventJoypadButton and e.pressed:
+			notice = controls.bind_pad(e.button_index)
+			notice_time = 2 if notice else 0
+			if not notice:
+				cfg.pad_bindings = controls.pad_buttons.duplicate()
+				profile.save()
 		return
 	if online.field.has_focus() and e is InputEventKey:
 		if e.keycode == KEY_ESCAPE:
 			online.field.release_focus()
 		return
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		var local: Vector2 = hud.get_global_transform().affine_inverse() * e.position
 		for i in mini(hud.buttons.size(), rows.size()):
 			var rect: Rect2 = hud.buttons[i]
-			if rect.has_point(e.position):
+			if rect.has_point(local):
 				cursor = i
-				if value(rows[i]) and e.position.x < rect.end.x - 112:
+				if value(rows[i]) and local.x < rect.end.x - 112:
 					adjust(rows[i], -1)
 				else:
 					activate()
@@ -614,6 +772,15 @@ func _input(e):
 			open("tune")
 	elif key == KEY_R and not online.client and page in ["drive", "result", "pause", "report"]:
 		start()
+	elif page == "replay":
+		if key in [KEY_LEFT, KEY_RIGHT]:
+			watch = posmod(watch + (1 if key == KEY_RIGHT else -1), race.drivers.size())
+		elif key in [KEY_UP, KEY_DOWN]:
+			race.replay.seek(race.replay.time + (5 if key == KEY_UP else -5))
+		elif key in [KEY_SPACE, KEY_ENTER]:
+			if race.replay.time == race.replay.duration():
+				race.replay.seek(0)
+			race.replay.paused = not race.replay.paused
 	elif page == "drive":
 		if countdown > 0:
 			return
@@ -630,7 +797,7 @@ func _input(e):
 				return
 			me.recover(world.track)
 			cam_angle = me.car.travel
-		elif race.items and (e.is_action_pressed("item") or e.is_action_pressed("boost")):
+		elif race.items and e.is_action_pressed("item"):
 			if online.client:
 				online.client.send(1, ["use", online.client.serial])
 				return
@@ -686,10 +853,11 @@ func feedback(event: String):
 	flash_time = 0.45
 	sound.driving_event(event)
 	if cfg.rumble and controls.pad and event in ["碰撞", "落地", "氮气"]:
-		Input.start_joy_vibration(0, 0.35, 0.65 if event == "碰撞" else 0.2, 0.16)
+		Input.start_joy_vibration(controls.pad_device, 0.35, 0.65 if event == "碰撞" else 0.2, 0.16)
 
 
 func _exit_tree():
+	instance_lock.close()
 	if server:
 		server.close()
 
@@ -715,7 +883,6 @@ func _physics_process(dt):
 			sound.beep(940, 0.25)
 			if not course:
 				cfg.starts += 1
-				profile.save()
 			if pedal and start_boost:
 				me.car.mini = 0.65
 		elif ceili(countdown) != before:
@@ -723,7 +890,7 @@ func _physics_process(dt):
 		return
 	var turn := controls.steering(cfg.sensitivity)
 	var shift := Input.is_action_pressed("drift")
-	var nitro := Input.is_action_pressed("boost")
+	var nitro := not race.items and Input.is_action_pressed("boost")
 	if online.client:
 		race.message_time -= dt
 		online.drive(dt, turn, pedal or (cfg.auto and not brake), brake, shift, nitro)
@@ -787,6 +954,16 @@ func _process(dt):
 		camera.position = center + Vector3(sin(angle) * 6.6, 2.1, cos(angle) * 6.6)
 		camera.look_at(center + Vector3(-cos(angle), 0, sin(angle)) * 1.98)
 		sound.update(0, false, false)
+	elif page == "replay":
+		race.replay.play(world, dt)
+		var center: Vector3 = world.karts[watch].position
+		var yaw: float = -world.karts[watch].rotation.y
+		cam_angle = lerp_angle(cam_angle, yaw, 1 - exp(-dt * 10))
+		var ahead := Vector3.FORWARD.rotated(Vector3.UP, -cam_angle)
+		camera.position = center - ahead * 8.2 + Vector3.UP * 4.1
+		camera.look_at(center + ahead * 5.5 + Vector3.UP * 0.5)
+		camera.fov = 58
+		sound.update(0, false, false)
 	else:
 		var m := race.drivers[watch].car
 		var active := page == "drive" and countdown <= 0
@@ -801,12 +978,20 @@ func _process(dt):
 		var center: Vector3 = world.karts[watch].position
 		var slope: float = world.track.grade(m.distance) * ahead.dot(Vector3(m.forward().x, 0, m.forward().y))
 		ahead.y = slope * 0.7
-		camera.position = center - ahead * (7.55 + speed_ratio * 0.4) + Vector3.UP * 3.98
+		var shake := Vector3.ZERO
+		if cfg.cam_shake and (m.wall > 0 or m.landing > 0):
+			var amp := 0.14 if m.wall > 0 else 0.08
+			shake = Vector3(randf_range(-amp, amp), randf_range(-amp, amp), 0)
+		camera.position = center - ahead * (7.55 + speed_ratio * 0.4) + Vector3.UP * 3.98 + shake
 		for kart in world.karts:
-			if kart.name_tag:
-				var distance := camera.position.distance_to(kart.position)
-				kart.name_tag.pixel_size = minf(0.011, distance * 0.00081)
-				kart.name_tag.visible = distance > 2.6
+			if not kart.visible or not kart.name_tag:
+				continue
+			var d2 := camera.position.distance_squared_to(kart.position)
+			if d2 > 6.76:
+				kart.name_tag.visible = true
+				kart.name_tag.pixel_size = minf(0.011, sqrt(d2) * 0.00081)
+			else:
+				kart.name_tag.visible = false
 		camera.look_at(center + ahead * 5.85 + Vector3.UP * 0.50)
 		camera.fov = lerpf(
 			camera.fov, 58 + speed_ratio * 6 + (6 if cfg.fx and (m.nitro or m.mini) else 0), 1 - exp(-dt * 6)

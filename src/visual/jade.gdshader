@@ -11,6 +11,7 @@ void vertex() {
 void fragment() {
     vec3 n = FRONT_FACING ? NORMAL : -NORMAL;
     NORMAL = n;
+    float fill = clamp(dot(n, vec3(-0.46, 0.63, 0.62)), 0.0, 1.0);
     float rim = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), 3.0);
     vec3 base = COLOR.rgb;
     ROUGHNESS = UV.x;
@@ -18,17 +19,22 @@ void fragment() {
     if (UV.y > 0.4) {
         float sky = smoothstep(-0.18, 0.22, reflect(-VIEW, n).y);
         base *= 0.82 + 0.38 * sky;
-        EMISSION = base * (0.13 + 0.24 * rim);
+        EMISSION = base * (0.13 + 0.24 * rim + 0.32 * fill);
     } else if (UV.x < 0.3) {
         vec3 p = local_pos * 15.0;
         float wave = p.x + 0.7*p.z + sin(p.y + sin(p.z)) + 0.3*sin(3.0*p.y + p.x);
         float vein = smoothstep(0.84, 1.0, sin(wave)) / (1.0 + fwidth(wave));
         base = mix(base, vec3(0.92, 1.0, 0.88), vein * 0.16 + rim * 0.23);
-        EMISSION = base * (0.09 + 0.23 * rim);
+        EMISSION = base * (0.09 + 0.23 * rim + 0.21 * fill);
     } else if (UV.x < 0.45) {
         float strand = local_pos.x * 155.0 + 3.0*sin(local_pos.y*7.0 + local_pos.z*5.0);
         base *= 1.0 + 0.25*sin(strand) / (1.0 + fwidth(strand));
-        EMISSION = vec3(0.11, 0.08, 0.06) * rim;
+        float sheen = pow(max(0.0, 1.0 - abs(n.y - 0.45)), 8.0);
+        EMISSION = vec3(0.13, 0.09, 0.065) * (rim + sheen * fill);
+    } else if (abs(UV.x - 0.62) < 0.01) {
+        float cheek = length((vec2(abs(local_pos.x), local_pos.y) - vec2(0.21, -0.12)) * vec2(8.0, 13.0));
+        base *= mix(vec3(1.0, 0.86, 0.82), vec3(1.0), smoothstep(0.0, 1.0, cheek));
+        EMISSION = base * vec3(1.0, 0.88, 0.77) * (0.23 + 0.28 * fill);
     }
     ALBEDO = base;
 }

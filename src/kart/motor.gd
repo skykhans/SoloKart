@@ -150,9 +150,21 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 	var center: Vector2 = track.sample_at(distance)
 	var delta := pos - center
 	var limit: float = track.WIDTH - 1.16
-	if delta.length() > limit:
-		var normal := delta.normalized()
+	var hit_wall := false
+	var normal := Vector2.ZERO
+	if track.in_shortcut(distance):
+		var limits: Vector2 = track.lateral_limits(distance)
+		var side_vec: Vector2 = track.tangent(distance).rotated(PI / 2)
+		var lateral := delta.dot(side_vec)
+		if lateral < limits.x or lateral > limits.y:
+			hit_wall = true
+			normal = side_vec * (-1.0 if lateral < limits.x else 1.0)
+			pos = center + side_vec * clampf(lateral, limits.x, limits.y)
+	elif delta.length() > limit:
+		hit_wall = true
+		normal = delta.normalized()
 		pos = center + normal * limit
+	if hit_wall:
 		if normal.dot(forward()) * speed > 0:
 			var hit := absf(normal.dot(forward()))
 			if wall == 0:
@@ -170,8 +182,12 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 func update_ground(track, previous: float, dt: float):
 	var floor_y: float = track.height(distance)
 	if not airborne:
-		for marker in track.terrain.pads:
+		for marker in track.pads:
 			if track.crossed(previous, distance, marker):
+				pad = 0.85
+		if track.shortcut.has("pad") and track.crossed(previous, distance, track.shortcut.pad):
+			var sc_lat: float = (pos - track.sample_at(distance)).dot(track.tangent(distance).rotated(PI / 2))
+			if sc_lat * track.shortcut.side > track.WIDTH - 1.5:
 				pad = 0.85
 		if track.lip > 0 and track.crossed(previous, distance, track.lip) and speed > 18:
 			airborne = true

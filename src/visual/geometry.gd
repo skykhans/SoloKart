@@ -5,8 +5,8 @@ const RED := "b63e2b"
 const DARK := "193a35"
 const GOLD := "d1a45c"
 static var shapes := {}
+static var materials := {}
 var batches := {}
-var materials := {}
 
 
 func material(c: String):

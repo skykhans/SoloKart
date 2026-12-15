@@ -16,6 +16,8 @@ const ACTIONS := {
 	"离开房间": "leave",
 	"取消匹配": "leave",
 	"删除 / 拒绝好友": "remove",
+	"屏蔽 / 解除屏蔽": "block",
+	"举报车手": "report",
 	"创建车队": "found",
 	"邀请好友入队": "invite",
 	"接受入队邀请": "accept",
@@ -32,6 +34,8 @@ var port := Client.PORT
 var send_time := 0.0
 var target := 0
 var quick_mode := 0
+var chat_index := 0
+const QUICK_CHATS := ["准备好了！", "一起组队吧", "这局精彩！", "请多指教"]
 var contact_id := ""
 var poll_contacts := 0.0
 
@@ -53,6 +57,8 @@ func menu(next: String):
 	game.watch = 0
 	game.open("network")
 	field.visible = view in ["address", "lobby", "social"]
+	if not field.visible:
+		field.release_focus()
 	field.text = host if view == "address" else ""
 	if view in ["social", "team", "invite"]:
 		client.social_notice = ""
@@ -72,13 +78,13 @@ func menu(next: String):
 		"lobby":
 			game.rows = ["快速匹配", "排位匹配", "创建房间", "加入房间", "好友与车队", "赛季排行", "刷新列表", "断开连接"]
 		"room":
-			game.rows = ["准备 / 取消准备", "离开房间"]
+			game.rows = ["准备 / 取消准备", "快捷发言", "离开房间"]
 			if client.rules.owner == client.identity:
-				game.rows = ["准备 / 取消准备", "更换赛道", "切换玩法", "切换圈数", "公开 / 仅房间码", "成员管理", "邀请车手", "离开房间"]
+				game.rows = ["准备 / 取消准备", "更换赛道", "切换玩法", "切换圈数", "公开 / 仅房间码", "成员管理", "邀请车手", "快捷发言", "离开房间"]
 		"members":
 			game.rows = ["选择车手", "交换发车位", "移交房主", "移出房间", "回到房间"]
 		"social":
-			game.rows = ["选择联系人", "申请 / 接受好友", "删除 / 拒绝好友", "接受房间邀请", "拒绝房间邀请", "车队管理", "返回联机大厅"]
+			game.rows = ["选择联系人", "申请 / 接受好友", "删除 / 拒绝好友", "屏蔽 / 解除屏蔽", "举报车手", "接受房间邀请", "拒绝房间邀请", "车队管理", "返回联机大厅"]
 		"team":
 			game.rows = ["选择联系人", "创建车队", "邀请好友入队", "接受入队邀请", "移除队员", "离开 / 解散车队", "返回好友列表"]
 		"invite":
@@ -142,6 +148,7 @@ func activate(row: String):
 		"连接服务器":
 			host = field.text.strip_edges()
 			client = Client.new()
+			client.outfit = game.profile.outfit()
 			client.connect_to(host, port, key_file)
 			menu("connecting")
 		"断开连接":
@@ -187,8 +194,13 @@ func activate(row: String):
 			var typed := field.text.strip_edges().to_lower()
 			client.command("friend", typed if typed else contact())
 			field.clear()
-		"删除 / 拒绝好友", "邀请好友入队", "接受入队邀请", "移除队员":
-			client.command(ACTIONS[row], contact())
+		"快捷发言":
+			client.command("chat", QUICK_CHATS[chat_index])
+			chat_index = (chat_index + 1) % QUICK_CHATS.size()
+		"删除 / 拒绝好友", "屏蔽 / 解除屏蔽", "举报车手", "邀请好友入队", "接受入队邀请", "移除队员":
+			var typed_id := field.text.strip_edges().to_lower()
+			client.command(ACTIONS[row], typed_id if typed_id and row in ["屏蔽 / 解除屏蔽", "举报车手"] else contact())
+			field.clear()
 		"赛季排行":
 			client.standings = {}
 			client.send(1, ["standings", -1, 0, 0])
@@ -267,7 +279,7 @@ func _physics_process(dt):
 			game.watch = client.slot
 			game.cam_angle = game.race.drivers[game.watch].car.travel
 			game.flash_time = 0
-			game.world.prepare_grid(game.race, 0, 0, false, client.users, client.slot)
+			game.world.prepare_grid(game.race, client.outfits, false, client.users, client.slot)
 			game.open("drive")
 			client.send(1, ["loaded", client.serial])
 		game.countdown = client.countdown
@@ -361,6 +373,8 @@ func lines() -> Array:
 					)
 				)
 			list.append("组队赛需偶数人，交换发车位可换队" if rule.mode >= 2 else "至少两人，全部准备后发车")
+			for line in client.chats:
+				list.append("▸ " + line)
 		"podium":
 			var title := "比赛结束    %s    %d 分" % [client.info.rank, client.info.points]
 			if client.info.has("delta"):

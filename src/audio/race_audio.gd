@@ -24,6 +24,16 @@ func _ready():
 	road.pitch_scale = 0.28
 	engine_loop(audio, false)
 	engine_loop(skid, true)
+	for key in [
+		Vector4(160, 0.19, -115, 2.2),
+		Vector4(100, 0.14, -50, 1.3),
+		Vector4(120, 0.55, 530, 1.7),
+		Vector4(180, 0.22, 360, 1.1),
+		Vector4(1150, 0.26, -640, 0),
+		Vector4(430, 0.23, 480, 0),
+		Vector4(530, 0.42, 530, 0)
+	]:
+		clips[key] = synthesize(key)
 
 
 func update(speed: float, drifting: bool, active: bool):

@@ -15,16 +15,21 @@ func pump(count := 16):
 
 
 func _initialize():
+	assert(Server.valid_outfit(Vector4i(2, 7, 1, 3)))
+	for invalid in [null, [0, 0, 0, 0], Vector4i(-1, 0, 0, 0), Vector4i(0, 8, 0, 0), Vector4i(0, 0, 2, 0), Vector4i(0, 0, 0, 4)]:
+		assert(not Server.valid_outfit(invalid))
 	var outdated := Client.new()
-	outdated.receive(1, ["challenge", "SK12-3", PackedByteArray()])
+	outdated.receive(1, ["challenge", "SK12-6", PackedByteArray()])
 	assert(outdated.error == "版本不匹配")
 	var different := Client.new()
 	different.receive(1, ["challenge", Client.PROTOCOL, PackedByteArray(), PackedByteArray([1])])
 	assert("配置不一致" in different.error)
-	assert(server.listen("127.0.0.1", 39472, "") == OK)
+	assert(server.listen("127.0.0.1", 0, "") == OK)
+	var test_port := server.peer.host.get_local_port()
 	for i in 8:
 		var c := Client.new()
-		c.connect_to("127.0.0.1", 39472, "")
+		c.outfit = Vector4i(i % 3, i, i % 2, i % 4)
+		c.connect_to("127.0.0.1", test_port, "")
 		players.append(c)
 	pump(120)
 	print("connected ", server.online.size())
@@ -96,6 +101,7 @@ func _initialize():
 		if size == 2:
 			a.command("mode")
 		if size == 4:
+			a.command("swap_team", b.identity)
 			for i in 2:
 				a.command("mode")
 		pump()
@@ -104,9 +110,16 @@ func _initialize():
 		pump()
 		for i in size:
 			assert(players[i].state == "racing")
+			for j in size:
+				var owner = players[j ^ 1] if size == 4 and j < 2 else players[j]
+				assert(players[i].users[j] == owner.identity)
+				assert(players[i].outfits[j] == owner.outfit)
+				assert(players[i].race.drivers[j].car.model == 0)
 			players[i].send(1, ["loaded", a.serial])
 		pump()
 		var room = server.rooms.values()[0]
+		for d in room.race.drivers:
+			assert(d.car.model == 0 and d.car.tune == d.car.DEFAULTS)
 		room.countdown = 0
 		for step in 20:
 			for i in size:
@@ -239,7 +252,7 @@ func _initialize():
 			assert(not server.online.has(a.identity))
 			a = Client.new()
 			players.push_front(a)
-			a.connect_to("127.0.0.1", 39472, saved)
+			a.connect_to("127.0.0.1", test_port, saved)
 			DirAccess.remove_absolute(saved)
 			pump(80)
 			assert(a.state == "podium" and a.results == b.results and a.info.points == points)

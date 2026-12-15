@@ -70,18 +70,30 @@ const PROFILES := [
 	preload("res://src/track/bay.tres"),
 	preload("res://src/track/ridge.tres")
 ]
+const SHORTCUTS := [
+	{"start": 180.0, "end": 265.0, "side": 1, "extra": 7.5},
+	{"start": 220.0, "end": 310.0, "side": -1, "extra": 7.5},
+	{"start": 300.0, "end": 390.0, "side": 1, "extra": 7.5}
+]
 var terrain: Resource
+var reversed := false
 var lip := 0.0
+var pads := PackedFloat32Array()
+var towers: Array[Vector3] = []
+var shortcut := {}
 var heights := PackedFloat32Array()
 var index: int
 var points := PackedVector2Array()
 var sides := PackedVector2Array()
 var length_m := 0.0
 var step := 0.0
+var inv_step := 0.0
+var count := 0
 
 
-func _init(id := 0):
+func _init(id := 0, rev := false):
 	index = id
+	reversed = rev
 	var anchors: Array = ROUTES[id]
 	var curve := Curve2D.new()
 	for i in anchors.size() + 1:
@@ -91,23 +103,82 @@ func _init(id := 0):
 		curve.add_point(anchors[i % anchors.size()], -handle, handle)
 	curve.bake_interval = 0.5
 	length_m = curve.get_baked_length()
-	var count := roundi(length_m / 16) * 8
-	step = length_m / count
-	for i in count:
+	var n := roundi(length_m / 16) * 8
+	count = n
+	step = length_m / n
+	inv_step = 1.0 / step
+	for i in n:
 		points.append(curve.sample_baked(i * step))
 	terrain = PROFILES[id]
-	lip = roundf(terrain.crest / step) * step
-	for i in count:
+	lip = roundf(terrain.crest * inv_step) * step
+	for i in n:
 		heights.append(terrain.altitude(i * step, lip))
-	for i in count:
-		sides.append((points[(i + 1) % count] - points[i - 1]).normalized().rotated(PI / 2))
+	var base_sc: Dictionary = SHORTCUTS[id]
+	if reversed:
+		var rev_points := PackedVector2Array()
+		var rev_heights := PackedFloat32Array()
+		rev_points.append(points[0])
+		rev_heights.append(heights[0])
+		for i in range(n - 1, 0, -1):
+			rev_points.append(points[i])
+			rev_heights.append(heights[i])
+		points = rev_points
+		heights = rev_heights
+		if lip > 0:
+			lip = fposmod(length_m - lip, length_m)
+		for p in terrain.pads:
+			pads.append(fposmod(length_m - p, length_m))
+		for site: Vector3 in terrain.towers:
+			towers.append(Vector3(fposmod(length_m - site.x, length_m), -site.y, site.z))
+		shortcut = {
+			"start": length_m - base_sc.end,
+			"end": length_m - base_sc.start,
+			"side": -base_sc.side,
+			"extra": base_sc.extra
+		}
+	else:
+		pads = terrain.pads.duplicate()
+		towers = terrain.towers.duplicate()
+		shortcut = base_sc.duplicate()
+	var sc_mid: float = (shortcut.start + shortcut.end) * 0.5
+	shortcut["pad"] = sc_mid
+	for i in n:
+		sides.append((points[(i + 1) % n] - points[i - 1]).normalized().rotated(PI / 2))
+
+
+func title() -> String:
+	return NAMES[index] + ("（反向）" if reversed else "")
+
+
+func in_shortcut(s: float) -> bool:
+	var u := fposmod(s, length_m)
+	return u >= shortcut.start and u <= shortcut.end
+
+
+func lateral_limits(s: float) -> Vector2:
+	var base := WIDTH - 1.16
+	var low := -base
+	var high := base
+	var u := fposmod(s, length_m)
+	if u >= shortcut.start and u <= shortcut.end:
+		var t: float = (u - shortcut.start) / (shortcut.end - shortcut.start)
+		var extra: float = shortcut.extra * sin(PI * t)
+		if shortcut.side < 0:
+			low -= extra
+		else:
+			high += extra
+	return Vector2(low, high)
 
 
 func sample_at(s: float, offset := 0.0) -> Vector2:
-	var k := fposmod(s, length_m) / step
-	var i := floori(k) % points.size()
-	var j := (i + 1) % points.size()
-	return (points[i] + sides[i] * offset).lerp(points[j] + sides[j] * offset, k - floor(k))
+	var k := fposmod(s, length_m) * inv_step
+	var f := floorf(k)
+	var i := int(f) % count
+	var j := (i + 1) % count
+	var w := k - f
+	if offset == 0.0:
+		return points[i].lerp(points[j], w)
+	return (points[i] + sides[i] * offset).lerp(points[j] + sides[j] * offset, w)
 
 
 func tangent(s: float) -> Vector2:
@@ -118,11 +189,11 @@ func tangent(s: float) -> Vector2:
 func project(p: Vector2, previous: float) -> float:
 	var nearest := INF
 	var result := previous
-	var base := floori(previous / step)
+	var base := floori(previous * inv_step)
 	for k in range(base - 3, base + 4):
-		var i := posmod(k, points.size())
+		var i := posmod(k, count)
 		var a := points[i]
-		var v := points[(i + 1) % points.size()] - a
+		var v := points[(i + 1) % count] - a
 		var t := clampf((p - a).dot(v) / v.length_squared(), 0, 1)
 		var d := p.distance_squared_to(a + v * t)
 		if d < nearest:
@@ -132,9 +203,10 @@ func project(p: Vector2, previous: float) -> float:
 
 
 func height(s: float) -> float:
-	var u := fposmod(s, length_m) / step
-	var i := floori(u) % heights.size()
-	return lerpf(heights[i], heights[(i + 1) % heights.size()], u - floorf(u))
+	var u := fposmod(s, length_m) * inv_step
+	var f := floorf(u)
+	var i := int(f) % count
+	return lerpf(heights[i], heights[(i + 1) % count], u - f)
 
 
 func grade(s: float) -> float:

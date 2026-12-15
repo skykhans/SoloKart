@@ -38,7 +38,7 @@ func run():
 	await process_frame
 	for i in 10:
 		var motion := InputEventMouseMotion.new()
-		motion.position = game.hud.buttons[i].get_center()
+		motion.position = game.hud.get_global_transform() * game.hud.buttons[i].get_center()
 		game._input(motion)
 		await process_frame
 		assert(game.hud.tooltip == game.rows[i])
@@ -58,10 +58,15 @@ func run():
 	assert(root.msaa_3d == Viewport.MSAA_4X)
 	choose("帧率上限")
 	assert(Engine.max_fps == 60)
+	assert(game.hud.buttons.back().end.y < 666)
+	choose("显示辅助")
+	assert(game.page == "display")
+	game.back()
+	assert(game.page == "video")
 	game.back()
 	choose("操作设置")
 	choose("手柄灵敏度")
-	choose("键盘改键")
+	choose("按键设置")
 	await process_frame
 	choose("油门")
 	key(KEY_Q)
@@ -71,6 +76,13 @@ func run():
 	key(KEY_I, false)
 	assert(game.controls.waiting == -1 and game.cfg.bindings[0] == KEY_I)
 	choose("下一页")
+	choose("使用道具")
+	joy(JOY_BUTTON_X, true)
+	joy(JOY_BUTTON_X, false)
+	assert(game.controls.waiting == 6 and game.notice.contains("切换道具"))
+	joy(JOY_BUTTON_RIGHT_STICK, true)
+	joy(JOY_BUTTON_RIGHT_STICK, false)
+	assert(game.controls.waiting == -1 and game.value("使用道具") == "RS")
 	choose("复位")
 	key(KEY_ESCAPE)
 	key(KEY_ESCAPE, false)
@@ -80,6 +92,7 @@ func run():
 	game.profile.path = path
 	root.add_child(game)
 	game.set_physics_process(false)
+	assert(game.controls.pad_label(6) == "RS" and game.controls.pad_label(5) == "RB")
 	assert(game.cfg.sensitivity == 11 and game.cfg.bindings[0] == KEY_I)
 	assert(game.Academy.new(0).hint(game.controls).contains(" I，"))
 	choose("快速开赛")
@@ -107,6 +120,17 @@ func run():
 	assert(game.race.drivers[0].car.speed == 0)
 	joy(JOY_BUTTON_START, true)
 	assert(game.page == "pause")
+	game.cfg.mode = 1
+	game.start()
+	game.countdown = 0
+	var me = game.race.drivers[0]
+	me.inventory = [1]
+	joy(JOY_BUTTON_RIGHT_SHOULDER, true)
+	joy(JOY_BUTTON_RIGHT_SHOULDER, false)
+	assert(me.shield == 0 and me.inventory == [1])
+	joy(JOY_BUTTON_RIGHT_STICK, true)
+	joy(JOY_BUTTON_RIGHT_STICK, false)
+	assert(me.shield > 0 and me.inventory.is_empty())
 	game.free()
 	DirAccess.remove_absolute(path)
 	print("CONTROLS PASS")

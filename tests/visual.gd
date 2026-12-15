@@ -29,7 +29,7 @@ func run():
 		assert(world.pavilions.rotors.size() == (track.terrain.towers.size() if model == 0 else 0))
 		var race := Session.new(track, Session.TRIAL, 3, 0, 1, model, Motor.DEFAULTS)
 		for helmet in 2:
-			world.prepare_grid(race, 0, helmet, true)
+			world.prepare_grid(race, [Vector4i(model, 0, helmet, 0)], true)
 			assert(world.contacts.is_empty() and world.marks.visible_instance_count == 0)
 			var kart = world.karts[0]
 			var ghost = world.karts[1]

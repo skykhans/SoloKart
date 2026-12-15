@@ -26,15 +26,20 @@ func select_row(g, label):
 
 
 func run():
-	assert(server.listen("127.0.0.1", 39473, "") == OK)
+	assert(server.listen("127.0.0.1", 0, "") == OK)
+	var test_port := server.peer.host.get_local_port()
 	for i in 2:
 		var g = Main.instantiate()
 		g.profile.path = "res://.godot/net_test_%d_%d.cfg" % [OS.get_process_id(), i]
 		root.add_child(g)
 		g.set_physics_process(false)
 		g.online.set_physics_process(false)
-		g.online.port = 39473
+		g.online.port = test_port
 		g.online.key_file = g.profile.path + ".key"
+		g.cfg.model = 2 - i
+		g.cfg.driver = i
+		g.cfg.helmet = i
+		g.cfg.paint = 4 + i
 		games.append(g)
 		select_row(g, "联机大厅")
 		await process_frame
@@ -112,6 +117,15 @@ func run():
 	await process_frame
 	assert(a.page == "drive" and b.watch == 1 and b.countdown == 0)
 	assert(b.race.mode == 3 and b.race.goal == 2 and b.world.crates.size() == 27)
+	var grid := [a.profile.outfit(), b.profile.outfit()]
+	for g in games:
+		assert(g.online.client.outfits == grid)
+		for i in 2:
+			var kart = g.world.karts[i]
+			var color = g.Session.COLORS[3 if i == 0 else 1]
+			var body = kart.assemblies["body_%d_%s_%d" % [grid[i].x, color, i]]
+			assert(kart.chassis.get_children().any(func(node): return node is MeshInstance3D and node.mesh == body))
+			assert(kart.head.get_child(-1).mesh == kart.assemblies["head_%d_%d" % [i, i]])
 	var active = server.rooms.values()[0].race
 	active.drivers[1].inventory = [2, 1]
 	active.boxes[0].timer = 3
@@ -132,11 +146,13 @@ func run():
 	assert(a.race.traps.size() == 1 and b.race.traps.size() == 1)
 	var uid = b.online.client.identity
 	b.online.disconnect_game()
+	b.cfg.paint = 7
 	pump(40)
 	select_row(b, "联机大厅")
 	select_row(b, "连接服务器")
 	pump(80)
 	assert(b.page == "drive" and b.online.client.identity == uid)
+	assert(b.online.client.outfits == grid)
 	var room = server.rooms.values()[0]
 	assert(room.inputs[1].seq > 0 and b.race.traps.size() == 1 and b.race.drivers[1].shield > 0)
 	var code = room.code
@@ -169,6 +185,7 @@ func run():
 	assert(room.inputs.size() == 2 and room.frame < 40 and room.race.traps.is_empty())
 	for g in games:
 		assert(g.page == "drive" and g.race.track.index == 1 and g.countdown > 2.5)
+		assert(g.online.client.outfits[1] == b.profile.outfit())
 	pump(360)
 	room.race.deadline = room.race.elapsed
 	pump()

@@ -10,7 +10,7 @@ var roofs := SurfaceTool.new()
 
 func build(world, track):
 	roofs.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for site: Vector3 in track.terrain.towers:
+	for site: Vector3 in track.towers:
 		var p: Vector2 = track.sample_at(site.x, site.y)
 		var base := Vector3(p.x, track.height(site.x) - 3, p.y)
 		var facing := -Vector2.UP.angle_to(track.tangent(site.x - 36))

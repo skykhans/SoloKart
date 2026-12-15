@@ -23,6 +23,8 @@ if ($LASTEXITCODE) { throw 'Asset import failed' }
 Invoke-KartCheck 'controls' @('--script','tests/controls.gd','--quit-after','60') 'CONTROLS PASS'
 Invoke-KartCheck 'latency' @('--script','tests/latency.gd','--quit-after','60') 'LATENCY PASS'
 Invoke-KartCheck 'physics' @('--script','tests/physics.gd') 'PHYSICS PASS'
+Invoke-KartCheck 'profile' @('--script','tests/profile.gd','--quit-after','60') 'PROFILE PASS'
+Invoke-KartCheck 'replay' @('--script','tests/replay.gd','--quit-after','60') 'REPLAY PASS'
 Invoke-KartCheck 'flow' @('--script','tests/flow.gd','--quit-after','120') 'FLOW PASS'
 Invoke-KartCheck 'academy' @('--script','tests/academy.gd','--quit-after','60') 'ACADEMY PASS'
 Invoke-KartCheck 'visual' @('--script','tests/visual.gd','--quit-after','30') 'VISUAL PASS'
