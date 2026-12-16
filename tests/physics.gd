@@ -15,6 +15,26 @@ func verify(ok: bool, label: String):
 
 func _initialize():
 	var flat := Circuit.new(0)
+	var angles := []
+	for model in [1, 0, 2]:
+		var car := Motor.new()
+		car.model = model
+		car.recover(flat)
+		car.speed = 30
+		for frame in 28:
+			car.tick(DT, flat, 1, true, false, true, false)
+		angles.append(car.travel)
+	verify(angles[0] < angles[1] and angles[1] < angles[2], "model drift radius")
+	for brake in [false, true]:
+		var buffered := Motor.new()
+		buffered.recover(flat)
+		buffered.speed = 30
+		buffered.follow_up = 0.36
+		buffered.tick(DT, flat, 0, true, false, false, false)
+		verify(not buffered.sprayed and buffered.pedal_buffer > 0, "queued second press")
+		for frame in 7:
+			buffered.tick(DT, flat, 0, true, brake, false, false)
+		verify((buffered.spray == Motor.Spray.DOUBLE) != brake, "double spray buffer and brake cancellation")
 	for auto in [false, true]:
 		var kart := Motor.new()
 		kart.speed = 35
@@ -66,9 +86,17 @@ func _initialize():
 	var remote := Room.create_race(flat, 0, 1, 2)
 	pilot.spray = Motor.Spray.CUT
 	pilot.follow_up = 0.25
+	pilot.pedal_buffer = 0.05
 	Room.apply(remote, room.snapshot())
 	var mirror := remote.drivers[0].car
 	verify(mirror.automatic and mirror.spray == Motor.Spray.CUT and mirror.follow_up == 0.25, "spray sync")
+	verify(is_equal_approx(mirror.pedal_buffer, 0.05), "pedal buffer sync")
+	var rival := room.race.drivers[1].car
+	rival.pos = pilot.pos + pilot.forward() * 1.9
+	rival.altitude = pilot.altitude
+	room.race.separate(room.race.drivers[0], room.race.drivers[1])
+	Room.apply(remote, room.snapshot())
+	verify(mirror.bump > 0 and rival.bump > 0 and absf(mirror.bump_angle) < 0.001, "collision sync")
 	var bay := Circuit.new(1)
 	var motor := Motor.new()
 	motor.distance = 109.9

@@ -10,6 +10,9 @@ var practice_route := 0
 var practice_gate := 0
 var practice_speed := 0
 var practice_mark := 0.0
+var drill := Academy.Drill.FREE
+var drill_hits := 0
+var air_sprayed := false
 const Circuit = preload("res://src/track/circuit.gd")
 const Session = preload("res://src/race/session.gd")
 const Scenery = preload("res://src/track/world.gd")
@@ -29,6 +32,12 @@ const NAV := {
 }
 const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 const FPS := [0, 60, 90, 120, 144]
+const QUALITY := ["流畅", "标准", "精细"]
+const AUTO_QUALITY := 3
+var quality := 1
+var sample_time := 0.0
+var sample_frames := 0
+var stable_windows := 0
 const FLAGS := {
 	"垂直同步": "vsync",
 	"手柄震动": "rumble",
@@ -46,7 +55,10 @@ const Server = preload("res://src/net/server.gd")
 var server: Server
 const OnlineType = preload("res://src/net/online.gd")
 var online: OnlineType
+const Account = preload("res://src/net/account.gd")
+var account: Account
 var profile := Profile.new()
+var recordings := preload("res://src/data/recordings.gd").new()
 var cfg := profile.data
 var tracks := {}
 var instance_lock: PacketPeerUDP
@@ -76,6 +88,7 @@ var start_boost := false
 var gas_last := false
 var watch := 0
 var cam_angle := 0.0
+var replay_offset := 0.0
 var orbit := 0.0
 var flash := ""
 var flash_time := 0.0
@@ -93,23 +106,18 @@ func _ready():
 		for arg in args:
 			if arg.begins_with("--bind="):
 				bind_ip = arg.trim_prefix("--bind=")
-		var websocket := "--ws" in args
-		var port := Server.WS_PORT if websocket else Server.PORT
-		var path := "user://web_league.cfg" if websocket else "user://league.cfg"
-		var err := server.listen(bind_ip, port, path, websocket)
+		var err := server.listen(bind_ip)
 		if err != OK:
 			push_error(error_string(err))
 			get_tree().quit(1)
 		else:
-			print("SOLOKART SERVER READY ", "WS " if websocket else "ENet ", bind_ip, ":", port)
+			print("SOLOKART SERVER READY ENet ", bind_ip, ":", Server.PORT)
 		return
 	online = OnlineType.new()
 	camera = Camera3D.new()
 	hud = HudType.new()
 	sound = SoundType.new()
-	if not OS.has_feature("web"):
-		configure_instance(args)
-	profile.load_data()
+	configure_instance(args)
 	controls.configure(cfg.bindings, cfg.pad_bindings)
 	paint = cfg.paint
 	camera.far = 720
@@ -117,6 +125,8 @@ func _ready():
 	add_child(sound)
 	add_child(hud)
 	add_child(online)
+	account = Account.new()
+	add_child(account)
 	nick_field = LineEdit.new()
 	nick_field.max_length = 16
 	nick_field.placeholder_text = "输入车手昵称"
@@ -125,13 +135,13 @@ func _ready():
 	nick_field.text_submitted.connect(func(_text): nick_field.release_focus())
 	hud.add_child(nick_field)
 	settings()
-	open("onboard" if not cfg.onboarded and DisplayServer.get_name() != "headless" else "home")
+	open("account")
 
 
 func settings():
 	AudioServer.set_bus_mute(0, cfg.mute or cfg.volume == 0)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.01, cfg.volume / 10.0)))
-	if not OS.has_feature("web") and DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless":
 		get_window().mode = Window.MODE_FULLSCREEN if cfg.fullscreen else Window.MODE_WINDOWED
 		DisplayServer.window_set_vsync_mode(
 			DisplayServer.VSYNC_ENABLED if cfg.vsync else DisplayServer.VSYNC_DISABLED
@@ -140,20 +150,48 @@ func settings():
 			get_window().size = SIZES[cfg.resolution]
 			get_window().move_to_center()
 	update_frame_limit()
+	if cfg.quality != AUTO_QUALITY:
+		quality = cfg.quality
+	apply_quality()
+
+
+func apply_quality():
 	update_antialiasing()
-	get_viewport().scaling_3d_scale = 0.75 if cfg.quality == 0 else 1.0
+	get_viewport().scaling_3d_scale = 0.75 if quality == 0 else 1.0
 	if world:
-		world.set_shadows(cfg.quality if cfg.shadows else -1)
+		world.set_shadows(quality if cfg.shadows else -1)
+
+
+func sample_quality(dt: float):
+	sample_time += dt
+	sample_frames += 1
+	if sample_time < 3.0:
+		return
+	var fps := sample_frames / sample_time
+	sample_time = 0
+	sample_frames = 0
+	stable_windows = stable_windows + 1 if fps >= 58 else 0
+	if fps < 48 and quality > 0:
+		quality -= 1
+	elif stable_windows >= 4 and quality < 2:
+		quality += 1
+		stable_windows = 0
+	else:
+		return
+	apply_quality()
 
 
 func update_frame_limit():
+	sample_time = 0
+	sample_frames = 0
+	stable_windows = 0
 	var limit: int = FPS[cfg.fps] if page in ["drive", "replay"] else 60
 	Engine.max_fps = 15 if background else limit
 
 
 func update_antialiasing():
-	var closeup: bool = cfg.quality == 1 and not race
-	get_viewport().msaa_3d = Viewport.MSAA_4X if cfg.quality == 2 or closeup else Viewport.MSAA_DISABLED
+	var closeup: bool = quality == 1 and not race
+	get_viewport().msaa_3d = Viewport.MSAA_4X if quality == 2 or closeup else Viewport.MSAA_DISABLED
 
 
 func configure_instance(args: PackedStringArray):
@@ -162,7 +200,6 @@ func configure_instance(args: PackedStringArray):
 			var tag := arg.trim_prefix("--instance=").validate_filename()
 			if not tag.is_empty():
 				profile.path = "user://practice_%s.cfg" % tag
-				online.key_file = "user://online_%s.key" % tag
 			return
 	if DisplayServer.get_name() == "headless":
 		return
@@ -171,7 +208,6 @@ func configure_instance(args: PackedStringArray):
 		if instance_lock.bind(29500 + slot, "127.0.0.1") == OK:
 			if slot > 0:
 				profile.path = "user://practice_%d.cfg" % slot
-				online.key_file = "user://online_%d.key" % slot
 			return
 
 
@@ -191,7 +227,7 @@ func load_course(index: int, rev := false):
 	world = Scenery.new()
 	add_child(world)
 	world.build(get_track(index, rev))
-	world.set_shadows(cfg.quality if cfg.shadows else -1)
+	world.set_shadows(quality if cfg.shadows else -1)
 
 
 func garage_cost() -> int:
@@ -215,16 +251,23 @@ func preview():
 	world.clear_grid()
 	world.build_car(Session.COLORS[paint], cfg.model, h_idx, "", false, d_idx)
 	world.karts[0].position.z = 9
+	world.karts[0].set_flame(cfg.flame)
 
 
 func open(next: String):
+	if next != "account" and (not account.token or account.recovery_code):
+		return
+	if page == "account" and next != page:
+		account.hide_fields()
 	if ceremony:
 		end_ceremony()
 	page = next
+	if page == "replay":
+		replay_offset = 0
 	update_frame_limit()
 	hud.focus_until = 0
-	nick_field.visible = page == "onboard"
-	if page == "onboard":
+	nick_field.visible = page in ["onboard", "nickname"]
+	if nick_field.visible:
 		nick_field.text = cfg.nickname
 	else:
 		nick_field.release_focus()
@@ -237,7 +280,9 @@ func open(next: String):
 	)
 	cursor = 0
 	notice_time = 0
-	if page in ["home", "school", "practice", "onboard"]:
+	if world and world.precipitation and page not in ["drive", "replay", "pause"]:
+		world.precipitation.hide()
+	if page in ["home", "school", "practice", "onboard", "library"]:
 		course = null
 		race = null
 		ghost.clear()
@@ -245,6 +290,7 @@ func open(next: String):
 		driver_sel = cfg.driver
 		helmet_sel = cfg.helmet
 		preview()
+		world.weather(0, quality)
 	if page == "garage":
 		paint = cfg.paint
 		driver_sel = cfg.driver
@@ -258,13 +304,14 @@ func open(next: String):
 func refresh():
 	match page:
 		"home":
-			rows = ["快速开赛", "联机大厅", "驾驶学院", "赛事设置", "车库与涂装", "驾驶调校", "车手档案", "操作指南", "系统设置"]
-			if not OS.has_feature("web"):
-				rows.append("退出游戏")
+			rows = ["快速开赛", "联机大厅", "驾驶学院", "赛事设置", "车库与涂装", "驾驶调校", "车手档案", "操作指南", "系统设置", "退出游戏"]
 		"school":
 			rows = ["开始挑战", "选择课程", "自由训练", "车手生涯", "返回大厅"]
 		"practice":
-			rows = ["进入训练场", "训练赛道", "起始区段", "初始速度", "返回学院"]
+			rows = ["进入训练场", "训练目标"]
+			if drill != Academy.Drill.JUMP:
+				rows.append_array(["训练赛道", "起始区段", "初始速度"])
+			rows.append("返回学院")
 		"report":
 			rows = ["重试", "返回学院"]
 			if course.grade and lesson + 1 < Academy.LESSONS.size() and lesson + 1 != Academy.CAREER:
@@ -283,16 +330,18 @@ func refresh():
 			if cfg.mode == Session.TRIAL:
 				rows.append("个人幽灵")
 			rows.append("返回大厅")
+		"nickname":
+			rows = ["车手昵称", "保存昵称", "取消编辑"]
 		"onboard":
 			rows = ["车手昵称", "选择车手", "初始赛车", "完成创建", "跳过引导"]
 		"garage":
-			rows = ["赛车", "车手", "冠饰", "涂装", "装备涂装" if garage_cost() == 0 else "购买并装备", "返回大厅"]
+			rows = ["赛车", "车手", "冠饰", "涂装", "氮气尾焰", "装备涂装" if garage_cost() == 0 else "购买并装备", "返回大厅"]
 		"buy":
 			rows = ["取消", "确认购买"]
 		"settings":
 			rows = ["画面设置", "操作设置", "音量", "音乐", "静音", "自动油门", "返回大厅"]
 		"controls":
-			rows = ["按键设置", "手柄灵敏度", "手柄震动", "还原键位", "返回设置"]
+			rows = ["按键设置", "手柄灵敏度", "摇杆死区", "手柄震动", "还原键位", "返回设置"]
 		"bindings":
 			rows = (
 				Controls.LABELS.slice(binding_page * 5, binding_page * 5 + 5)
@@ -300,13 +349,20 @@ func refresh():
 			)
 		"video":
 			rows = ["全屏", "窗口分辨率", "画质", "动态阴影", "垂直同步", "帧率上限", "显示辅助", "返回设置"]
-			if OS.has_feature("web"):
-				rows = ["画质", "动态阴影", "帧率上限", "显示辅助", "返回设置"]
 		"display":
 			rows = ["加速视野", "镜头抖动", "色觉辅助", "界面缩放", "返回画面设置"]
 		"profile":
 			profile.refresh_quests()
-			rows = ["领取任务奖励", "新手引导", "返回大厅"]
+			rows = ["账号与云存档", "车手头像", "编辑昵称", "领取任务奖励", "联机录像", "新手引导", "返回大厅"]
+		"library":
+			recordings.refresh(self)
+			rows = ["返回车手档案"]
+			if recordings.files.size():
+				rows = ["选择录像", "播放录像", "删除录像", "返回车手档案"]
+		"erase_recording":
+			rows = ["取消删除", "确认删除"]
+		"account":
+			account.menu()
 		"guide":
 			rows = ["返回大厅"]
 		"pause":
@@ -332,11 +388,19 @@ func refresh():
 
 
 func value(row: String) -> String:
+	if row == "选择录像":
+		return "%d / %d" % [recordings.index + 1, recordings.files.size()]
+	if row == "车手头像":
+		return "玉印 %d" % cfg.avatar
+	if row == "氮气尾焰":
+		return Profile.FLAMES[cfg.flame]
 	if row in Controls.LABELS:
 		var index := Controls.LABELS.find(row)
 		return "请按新键" if index == controls.waiting else controls.label(index)
 	if row == "手柄灵敏度":
 		return "%d%%" % (cfg.sensitivity * 10)
+	if row == "摇杆死区":
+		return "%d%%" % cfg.deadzone
 	if row == "界面缩放":
 		return "%d%%" % (cfg.ui_scale * 10)
 	if row == "榜单类型":
@@ -348,6 +412,8 @@ func value(row: String) -> String:
 	if page == "network" and row == "选择车手":
 		return online.selected()
 	match row:
+		"训练目标":
+			return Academy.DRILLS[drill]
 		"训练赛道":
 			return Circuit.NAMES[practice_route]
 		"起始区段":
@@ -379,7 +445,7 @@ func value(row: String) -> String:
 		"冠饰":
 			return ["青玉簪", "鎏金冠"][helmet_sel if page == "garage" else cfg.helmet]
 		"画质":
-			return ["流畅", "标准", "精细"][cfg.quality]
+			return "自动 · " + QUALITY[quality] if cfg.quality == AUTO_QUALITY else QUALITY[cfg.quality]
 		"窗口分辨率":
 			return "全屏" if cfg.fullscreen else "%d × %d" % [SIZES[cfg.resolution].x, SIZES[cfg.resolution].y]
 		"帧率上限":
@@ -396,6 +462,9 @@ func value(row: String) -> String:
 
 
 func adjust(row: String, dir: int):
+	if row == "选择录像":
+		recordings.index = posmod(recordings.index + dir, recordings.files.size())
+		return
 	if row in Controls.LABELS:
 		controls.waiting = Controls.LABELS.find(row)
 		return
@@ -412,6 +481,10 @@ func adjust(row: String, dir: int):
 		online.target += dir
 		return
 	match row:
+		"训练目标":
+			drill = posmod(drill + dir, Academy.DRILLS.size()) as Academy.Drill
+			refresh()
+			return
 		"训练赛道":
 			practice_route = posmod(practice_route + dir, Circuit.NAMES.size())
 			return
@@ -447,17 +520,26 @@ func adjust(row: String, dir: int):
 		"选择车手":
 			var choices: Array = cfg.owned_drivers
 			cfg.driver = choices[posmod(choices.find(cfg.driver) + dir, choices.size())]
+		"车手头像":
+			cfg.avatar = 1 + posmod(cfg.avatar - 1 + dir, 9)
+		"氮气尾焰":
+			cfg.flame = posmod(cfg.flame + dir, Profile.FLAMES.size())
+			world.karts[0].set_flame(cfg.flame)
 		"冠饰":
 			helmet_sel = 1 - helmet_sel
 		"涂装":
 			paint = posmod(paint + dir, 8)
 		"手柄灵敏度":
 			cfg.sensitivity = clampi(cfg.sensitivity + dir, 5, 15)
+		"摇杆死区":
+			cfg.deadzone = clampi(cfg.deadzone + dir * 2, 0, 30)
 		"界面缩放":
 			cfg.ui_scale = clampi(cfg.ui_scale + dir, 8, 12)
 			hud.layout()
 		"画质":
-			cfg.quality = posmod(cfg.quality + dir, 3)
+			cfg.quality = posmod(cfg.quality + dir, 4)
+			if cfg.quality == AUTO_QUALITY:
+				quality = 1
 		"窗口分辨率":
 			if cfg.fullscreen:
 				return
@@ -486,25 +568,47 @@ func adjust(row: String, dir: int):
 	profile.save()
 
 
+func start_ceremony(client = null):
+	ceremony = Ceremony.new()
+	ceremony.build(self, client)
+	if not ceremony.places:
+		end_ceremony()
+
+
 func end_ceremony():
 	ceremony.dismiss()
 	ceremony.free()
 	ceremony = null
 	camera.fov = 58
+	if page == "network":
+		preview()
+
+
+func training_route() -> int:
+	return 2 if drill == Academy.Drill.JUMP else practice_route
+
+
+func training_start() -> float:
+	var track = get_track(training_route())
+	return track.lip - 32.0 if drill == Academy.Drill.JUMP else practice_gate * track.length_m / 4
 
 
 func start():
+	if not account.token or account.recovery_code:
+		return
 	if ceremony:
 		end_ceremony()
 	if page == "practice" or (race and race.mode == Session.PRACTICE):
-		load_course(practice_route)
+		drill_hits = 0
+		air_sprayed = false
+		load_course(training_route())
 		race = Session.new(world.track, Session.PRACTICE, 1, 0, 1, cfg.model, cfg.tune)
 		var driver := race.drivers[0]
 		driver.gates = floori(practice_mark * 4 / world.track.length_m + 0.000001)
 		race.partial_lap = practice_mark > 0
 		driver.car.distance = practice_mark
 		driver.car.recover(world.track)
-		driver.car.speed = practice_speed / 3.6
+		driver.car.speed = 35.0 if drill == Academy.Drill.JUMP else practice_speed / 3.6
 	elif course or page == "school":
 		course = Academy.new(lesson)
 		load_course(course.route)
@@ -539,11 +643,11 @@ func start():
 		)
 		race.replay = Session.Replay.new()
 		race.replay.capture(race)
-	race.drivers[0].car.automatic = cfg.auto
+	race.drivers[0].car.automatic = cfg.auto and not (race.mode == Session.PRACTICE and drill)
 	race.comparison = profile.cfg.get_value("splits", profile.key(), []) if race.mode == Session.TRIAL else []
 	ghost = profile.ghost() if race.mode == Session.TRIAL else PackedVector4Array()
 	preview_key = ""
-	world.prepare_grid(race, [profile.outfit()], not ghost.is_empty())
+	world.prepare_grid(race, [profile.outfit()], not ghost.is_empty(), [], 0, [cfg.flame])
 	world.sync(race, false, ghost, 0)
 	cam_angle = race.drivers[0].car.travel
 	countdown = 0.0 if race.mode == Session.PRACTICE else 3.0
@@ -558,6 +662,15 @@ func start():
 
 func back():
 	match page:
+		"nickname", "library":
+			open("profile")
+		"erase_recording":
+			open("library")
+		"account":
+			if account.token and not account.request and not account.recovery_code:
+				open("profile")
+			elif account.recovering:
+				account.activate("返回登录")
 		"practice":
 			open("school")
 		"bindings":
@@ -569,8 +682,7 @@ func back():
 		"network":
 			online.back()
 		"home":
-			if not OS.has_feature("web"):
-				open("quit")
+			open("quit")
 		"drive":
 			open("pause")
 		"pause":
@@ -580,7 +692,13 @@ func back():
 		"leave":
 			open("pause")
 		"replay":
-			open("result")
+			if online.client:
+				online.menu("podium")
+				preview()
+			elif race.replay.labels:
+				open("library")
+			else:
+				open("result")
 		"buy":
 			page = "garage"
 			refresh()
@@ -592,16 +710,21 @@ func back():
 func activate():
 	sound.beep(810, 0.065)
 	var row: String = rows[cursor]
+	if page == "account":
+		account.activate(row)
+		return
 	if page == "network":
 		online.activate(row)
 		return
 	match row:
+		"账号与云存档":
+			open("account")
 		"联机大厅":
 			online.enter()
 		"自由训练":
 			open("practice")
 		"进入训练场":
-			practice_mark = practice_gate * get_track(practice_route).length_m / 4
+			practice_mark = training_start()
 			start()
 		"驾驶学院", "返回学院":
 			if lesson >= Academy.CAREER:
@@ -628,6 +751,14 @@ func activate():
 			open("garage")
 		"操作指南":
 			open("guide")
+		"编辑昵称":
+			open("nickname")
+			nick_field.grab_focus()
+		"保存昵称", "取消编辑":
+			if row == "保存昵称" and nick_field.text.strip_edges():
+				cfg.nickname = nick_field.text.strip_edges()
+				profile.save()
+			open("profile")
 		"新手引导":
 			open("onboard")
 		"完成创建", "跳过引导":
@@ -639,7 +770,20 @@ func activate():
 			open("home")
 		"车手昵称":
 			nick_field.grab_focus()
-		"车手档案":
+		"联机录像", "取消删除":
+			open("library")
+		"播放录像":
+			if not recordings.play(self):
+				notice = "录像损坏或版本不兼容"
+				notice_time = 3
+		"删除录像":
+			open("erase_recording")
+		"确认删除":
+			var err := recordings.erase()
+			open("library")
+			notice = "录像已删除" if err == OK else "删除录像失败"
+			notice_time = 2
+		"车手档案", "返回车手档案":
 			open("profile")
 		"操作设置", "返回操作设置":
 			open("controls")
@@ -731,6 +875,12 @@ func _notification(what):
 
 
 func _input(e):
+	if page == "account" and e is InputEventKey:
+		var field := get_viewport().gui_get_focus_owner()
+		if field in account.fields.values():
+			if e.pressed and e.keycode == KEY_ESCAPE:
+				field.release_focus()
+			return
 	if ceremony or (page == "drive" and intro and countdown > 1.3 and not online.client):
 		if (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ENTER, KEY_SPACE, KEY_ESCAPE]) or (e is InputEventJoypadButton and e.pressed and e.button_index in [JOY_BUTTON_A, JOY_BUTTON_B]) or (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT):
 			if ceremony:
@@ -801,7 +951,12 @@ func _input(e):
 	hud.mouse_mode = false
 	if key == KEY_ESCAPE:
 		back()
-	elif key == KEY_M or (key == KEY_F11 and not OS.has_feature("web")):
+	elif page == "account":
+		if key in [KEY_UP, KEY_DOWN]:
+			cursor = posmod(cursor + (1 if key == KEY_DOWN else -1), rows.size())
+		elif key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+			activate()
+	elif key in [KEY_M, KEY_F11]:
 		adjust("静音" if key == KEY_M else "全屏", 1)
 	elif key == KEY_F1 and not online.client and not course and page in ["drive", "pause", "home", "tune"]:
 		if page == "tune":
@@ -823,8 +978,8 @@ func _input(e):
 	elif page == "drive":
 		if countdown > 0:
 			return
-		var me := race.drivers[online.client.slot if online.client else 0]
-		if me.finish:
+		var me := race.drivers[maxi(0, online.client.slot) if online.client else 0]
+		if me.finish or (online.client and online.client.slot < 0):
 			if key in [KEY_LEFT, KEY_RIGHT]:
 				next_camera(1 if key == KEY_RIGHT else -1)
 		elif key == KEY_F2 and race.mode == Session.PRACTICE:
@@ -928,36 +1083,50 @@ func _physics_process(dt):
 		elif ceili(countdown) != before:
 			sound.beep(470)
 		return
-	var turn := controls.steering(cfg.sensitivity)
+	var turn := controls.steering(cfg.sensitivity, cfg.deadzone)
 	var shift := Input.is_action_pressed("drift")
 	var nitro := not race.items and Input.is_action_pressed("boost")
+	flash_time -= dt
 	if online.client:
 		race.message_time -= dt
 		online.drive(dt, turn, pedal or (cfg.auto and not brake), brake, shift, nitro)
 		return
-	flash_time -= dt
 	var m := me.car
-	var wall := m.wall
+	var collision := m.wall > 0 or m.bump > 0
 	var air := m.airborne
 	var boost := m.nitro
 	var alert := me.alert
+	var hit := me.slow > 0 or me.unstable > 0
 	var finished := me.finish
 	var gates := me.gates
 	var tanks := me.car.tanks
 	var inventory := me.inventory.size()
-	race.tick(dt, turn, pedal or (cfg.auto and not brake), brake, shift, nitro)
+	race.tick(dt, turn, pedal or (m.automatic and not brake), brake, shift, nitro)
+	if race.mode == Session.PRACTICE and drill:
+		if not air and m.airborne:
+			air_sprayed = false
+		if m.sprayed:
+			if m.spray == Motor.Spray.AIR:
+				air_sprayed = true
+			elif (drill == Academy.Drill.DOUBLE and m.spray == Motor.Spray.DOUBLE
+				or drill == Academy.Drill.CHAIN and m.spray == Motor.Spray.CHAIN
+				or drill == Academy.Drill.JUMP and air_sprayed and m.spray == Motor.Spray.LAND):
+				drill_hits += 1
+				sound.beep(1280, 0.18)
 	if me.finish and not finished:
 		feedback("冲线")
 	elif me.alert > 0 and alert <= 0:
 		feedback("来袭")
-	elif m.wall and not wall:
+	elif not hit and (me.slow > 0 or me.unstable > 0):
+		feedback("道具命中")
+	elif not collision and (m.wall or m.bump):
 		feedback("碰撞")
 	elif air and not m.airborne:
 		feedback("落地")
 	elif m.nitro and not boost:
 		feedback("氮气")
 	elif m.sprayed:
-		feedback("小喷")
+		feedback(Motor.SPRAY_NAMES[m.spray])
 	if me.gates > gates and me.gates % 4 == 0:
 		if race.mode != Session.PRACTICE and me.gates == 4 * (race.goal - 1):
 			race.speak("最后一圈")
@@ -979,10 +1148,7 @@ func _physics_process(dt):
 		profile.record(race)
 		open("result")
 		if race.mode != Session.TRIAL:
-			ceremony = Ceremony.new()
-			ceremony.build(self)
-			if not ceremony.places:
-				end_ceremony()
+			start_ceremony()
 		sound.beep(1280, 0.38)
 	elif race.drivers[watch].finish:
 		next_camera(1)
@@ -997,11 +1163,16 @@ func _process(dt):
 			end_ceremony()
 	elif not race:
 		orbit += dt
+		var show_flame: bool = page == "garage" and rows[cursor] == "氮气尾焰"
+		if world and world.karts.size() == 1:
+			world.karts[0].fire.visible = show_flame
 		if page == "garage":
 			world.karts[0].pose(0, 0, 0, 0, false, dt)
 		var angle := orbit * 0.44 if page == "garage" else 2.28 + sin(orbit * 0.52) * 0.32
+		if show_flame:
+			angle = 0.84
 		camera.fov = 48
-		var center := Vector3(0, 0.46, 9)
+		var center := Vector3(0, 0.05 if show_flame else 0.46, 9)
 		camera.position = center + Vector3(sin(angle) * 6.6, 2.1, cos(angle) * 6.6)
 		camera.look_at(center + Vector3(-cos(angle), 0, sin(angle)) * 1.98)
 		sound.update(0, false, false)
@@ -1011,8 +1182,22 @@ func _process(dt):
 		var yaw: float = -world.karts[watch].rotation.y
 		cam_angle = lerp_angle(cam_angle, yaw, 1 - exp(-dt * 10))
 		var ahead := Vector3.FORWARD.rotated(Vector3.UP, -cam_angle)
-		camera.position = center - ahead * 8.2 + Vector3.UP * 4.1
-		camera.look_at(center + ahead * 5.5 + Vector3.UP * 0.5)
+		var side := ahead.cross(Vector3.UP)
+		var finish := 0.0
+		var offset := 0.0
+		if cfg.fx:
+			for i in race.drivers.size():
+				if i == watch:
+					continue
+				var delta: Vector3 = world.karts[i].position - center
+				var weight := 1.0 - smoothstep(2.5, 7.5, delta.length())
+				offset += delta.dot(side) * weight * 0.45
+			if race.replay.duration() - race.replay.times[0] > 5:
+				finish = smoothstep(0, 1.8, 1.8 + race.replay.time - race.replay.duration())
+		replay_offset = lerpf(replay_offset, clampf(offset, -1.5, 1.5), 1 - exp(-dt * 4))
+		camera.position = center - ahead * (8.2 - finish * 6) + Vector3.UP * (4.1 - finish * 2.4)
+		camera.position += side * lerpf(replay_offset, 5.2, finish)
+		camera.look_at(center + side * replay_offset * (1 - finish) + ahead * (5.5 - finish * 5.0) + Vector3.UP * (0.5 + finish * 0.52))
 		camera.fov = 58
 		sound.update(0, false, false)
 	else:
@@ -1030,21 +1215,26 @@ func _process(dt):
 		var slope: float = world.track.grade(m.distance) * ahead.dot(Vector3(m.forward().x, 0, m.forward().y))
 		ahead.y = slope * 0.7
 		var shake := Vector3.ZERO
-		if cfg.cam_shake and (m.wall > 0 or m.landing > 0):
-			var amp := 0.14 if m.wall > 0 else 0.08
-			shake = Vector3(randf_range(-amp, amp), randf_range(-amp, amp), 0)
-		camera.position = center - ahead * (7.55 + speed_ratio * 0.4) + Vector3.UP * 3.98 + shake
-		camera.look_at(center + ahead * 5.85 + Vector3.UP * 0.50)
+		if cfg.cam_shake:
+			var impact := maxf(m.wall, m.bump)
+			shake = ahead.cross(Vector3.UP) * sin(impact * 94) * impact * 0.85
+			shake.y = sin(m.landing * 55) * m.landing * 0.4 + sin(impact * 73) * impact * 0.5
+		var rush := smoothstep(34, 60, m.speed) if cfg.fx else 0.0
+		var side := ahead.cross(Vector3.UP).normalized()
+		camera.position = center - ahead * (7.55 + speed_ratio * 0.4 + rush * 0.58) + Vector3.UP * (3.98 - rush * 0.38) + shake
+		camera.look_at(center + ahead * (5.85 + rush * 1.4) + side * m.slip * 1.25 + Vector3.UP * 0.50)
 		camera.fov = lerpf(
-			camera.fov, 58 + speed_ratio * 6 + (6 if cfg.fx and (m.nitro or m.mini) else 0), 1 - exp(-dt * 6)
+			camera.fov, 58 + (speed_ratio * 6 + rush * 5 if cfg.fx else 0.0), 1 - exp(-dt * 6)
 		)
 		if intro and countdown > 1.3 and not online.client and page == "drive":
 			var t := smoothstep(1.3, 3.0, countdown)
-			var side := ahead.cross(Vector3.UP).normalized()
-			camera.position += (side * 7.8 + Vector3.UP * 3.5 + ahead * 5.6) * t
+			camera.position += (side * 6.1 + Vector3.UP * 3.5 + ahead * 5.6) * t
 			camera.look_at(center + ahead * (5.85 - 6.0 * t) + Vector3.UP * 0.5)
 		sound.update(speed_ratio, m.drift != 0, active)
 	if page in ["drive", "replay"]:
+		if cfg.quality == AUTO_QUALITY and not background and (countdown <= 0 if page == "drive" else not race.replay.paused):
+			sample_quality(dt)
+		world.weather(race.replay.time if page == "replay" else race.elapsed, quality, camera.position)
 		for kart in world.karts:
 			if not kart.visible or not kart.name_tag:
 				continue

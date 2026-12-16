@@ -12,6 +12,7 @@ func run():
 	var game = Main.instantiate()
 	game.profile.path = "res://.godot/perf_%d.cfg" % OS.get_process_id()
 	root.add_child(game)
+	preload("res://tests/auth_server.gd").setup(game)
 	game.set_physics_process(false)
 	game.set_process(false)
 	var counts := {}

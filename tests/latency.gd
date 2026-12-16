@@ -26,7 +26,7 @@ class Link:
 
 
 class Host:
-	extends "res://src/net/server.gd"
+	extends "res://tests/auth_server.gd"
 	var link := Link.new()
 
 	func send(to: int, data: Array, fast := false):
@@ -89,7 +89,8 @@ func _initialize():
 	for i in 4:
 		var r := Racer.new()
 		r.link.rng.seed = 710 + i
-		r.connect_to("127.0.0.1", test_port, "")
+		Host.identify(r, i)
+		r.connect_to("127.0.0.1", test_port)
 		racers.append(r)
 	pump(150)
 	var a = racers[0]

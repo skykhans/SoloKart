@@ -18,6 +18,16 @@ func run():
 		var world := World.new()
 		root.add_child(world)
 		world.build(track)
+		var peak := 90.0 - route * 72.0 / TAU
+		world.weather(peak, 0)
+		assert(not world.precipitation)
+		assert(world.road_mat.get_shader_parameter("wet") == 0.0 and world.road_mat.get_shader_parameter("snow") == 0.0)
+		world.weather(peak, 2)
+		assert(world.road_mat.get_shader_parameter("snow" if world.snowy else "wet") > 0.99)
+		assert(world.precipitation.visible and world.precipitation.multimesh.visible_instance_count > 1490)
+		assert(world.precipitation.material_override.get_shader_parameter("snow") == (route in [2, 5]))
+		world.weather(0, 1)
+		assert(not world.precipitation.visible)
 		assert(world.batches.is_empty())
 		var chunks := 0
 		for node in world.get_children():
@@ -58,6 +68,7 @@ func run():
 			m.recover(track)
 			m.speed = 40
 			m.drift = 1
+			m.drift_age = 0.3
 			m.steer = 1
 			m.nitro = 1
 			race.elapsed = 1.0
@@ -68,7 +79,7 @@ func run():
 			var hair = rig.hair_bones[0]
 			assert(rig.skeleton.get_bone_pose_rotation(hair) != rig.base_poses[hair])
 			assert(rig.crown_node.scene_file_path == rig.crown_path(helmet))
-			assert(kart.fire.visible and kart.smoke[0].emitting)
+			assert(kart.fire.visible and kart.smoke[0].emitting and kart.embers[0].emitting)
 			assert(kart.wheels.size() == 4 and kart.wheels[3].rotation.x < 0)
 			assert(kart.hubs[0].rotation.y < 0 and kart.hubs[1].rotation.y == 0)
 			assert(kart.yoke.rotation.z < 0 and rig.anim_tree.get("parameters/steer_space/blend_position") == 1.0)
@@ -82,7 +93,7 @@ func run():
 			assert(world.marks.visible_instance_count == world.marks.instance_count)
 			m.airborne = true
 			world.sync(race, true, [], DT)
-			assert(world.contacts.is_empty() and not kart.smoke[0].emitting and not kart.contact.visible)
+			assert(world.contacts.is_empty() and not kart.smoke[0].emitting and not kart.embers[0].emitting and not kart.contact.visible)
 			m.airborne = false
 			m.landing = 0.11
 			world.sync(race, true, [], DT)
@@ -94,6 +105,16 @@ func run():
 			m.wall = 0.18
 			world.sync(race, true, [], DT)
 			assert(kart.sparks.position.x > 0)
+			m.wall = 0
+			m.bump = 0.16
+			m.bump_angle = PI
+			world.sync(race, true, [], DT)
+			assert(kart.sparks.position.z > 1.5)
+			m.bump = 0
+			kart.drive(m, DT, true, 0, true)
+			assert(kart.sparks.draw_pass_1 is SphereMesh)
+			kart.drive(m, DT, true, 0, false, true)
+			assert(kart.sparks.draw_pass_1 is BoxMesh)
 		world.free()
 	print("VISUAL PASS")
 	quit()

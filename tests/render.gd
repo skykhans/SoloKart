@@ -23,6 +23,7 @@ func run():
 	game.cfg.fps = 3
 	game.profile.path = "res://.godot/render_%d.cfg" % OS.get_process_id()
 	root.add_child(game)
+	preload("res://tests/auth_server.gd").setup(game, 0, true)
 	game.set_physics_process(false)
 	assert(game.page == "onboard")
 	await capture("onboard")
@@ -40,6 +41,11 @@ func run():
 	await capture("garage")
 	game.orbit = 5.7
 	await capture("front")
+	game.cursor = game.rows.find("氮气尾焰")
+	for style in 3:
+		assert(game.cfg.flame == style)
+		await capture("flame%d" % style)
+		game.adjust("氮气尾焰", 1)
 	game.open("setup")
 	await capture("setup")
 	game.open("settings")
@@ -108,6 +114,20 @@ func run():
 	assert(game.online.contact() == client.contacts.keys()[4])
 	game.online.disconnect_game()
 	assert(not game.online.field.visible)
+	game.open("practice")
+	game.adjust("训练目标", 1)
+	await capture("training")
+	game.start()
+	var trainee = game.race.drivers[0].car
+	trainee.speed = 32
+	for i in 35:
+		game.race.tick(1.0 / 120, 1, true, false, true, false)
+		game.world.sync(game.race, true, [], 1.0 / 120)
+		if i % 2 == 0:
+			await RenderingServer.frame_post_draw
+	assert(game.world.marks.visible_instance_count > 10 and game.world.karts[0].embers[0].emitting)
+	await capture("drift")
+	game.open("home")
 	for i in game.Circuit.NAMES.size():
 		game.cfg.route = i
 		game.cfg.mode = i % 3
@@ -118,13 +138,23 @@ func run():
 			game.race.tick(1.0 / 120, 0, false, false, false, false, true)
 		game.cam_angle = game.race.drivers[0].car.travel
 		await capture("drive%d" % i)
+		if i in [0, 2]:
+			game.race.elapsed = 18 if i == 0 else 67
+			game.race.drivers[0].car.nitro = 1
+			game.race.drivers[0].car.speed = 57
+			await capture("rain" if i == 0 else "snow")
 		if i == 1:
+			for step in 360:
+				game.race.tick(1.0 / 120, 0, false, false, false, false, true)
 			game.open("result")
 			game.cursor = game.rows.find("观看回放")
 			game.activate()
 			game.race.replay.seek(2.5)
 			game.race.replay.paused = true
 			await capture("replay")
+			game.race.replay.seek(game.race.replay.duration())
+			game.cam_angle = game.race.replay.frames.back().poses[game.watch].w
+			await capture("replay_end")
 			game.back()
 		game.open("home")
 	game.cfg.mode = game.Session.CUP
@@ -136,6 +166,12 @@ func run():
 	game.open("result")
 	game.ceremony = game.Ceremony.new()
 	game.ceremony.build(game)
+	game.ceremony.elapsed = 0.85
+	await capture("victory")
+	var champion = game.ceremony.entries[0].rig
+	for arm in [champion.l_hand_idx, champion.r_hand_idx]:
+		assert(champion.skeleton.get_bone_global_pose(arm).origin.y > 1.45)
+	game.ceremony.elapsed = 3.0
 	await capture("awards")
 	game.end_ceremony()
 	await capture("cup")

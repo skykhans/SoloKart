@@ -294,7 +294,7 @@ func drive_ai(d: Driver, dt: float):
 		d.lane = move_toward(d.lane, lane, d.decision * 5.0)
 		var target: Vector2 = track.sample_at(m.distance + maxf(9, m.speed * 0.43), d.lane) - m.pos
 		var error := m.forward().angle_to(target)
-		d.turn = signf(error) if absf(error) > 0.019 else 0.0
+		d.turn = clampf(error / 0.14, -1.0, 1.0)
 		d.drift = (
 			(absf(error) > 0.21 or (d.drift and absf(error) > 0.07))
 			and m.speed > 25
@@ -302,7 +302,7 @@ func drive_ai(d: Driver, dt: float):
 		)
 		if items and d.inventory.size() and d.item_delay <= 0:
 			choose_item(d, absf(error) < 0.19)
-	var limit: float = [34.5, 40.5, 46.0][level] - d.id * 0.31
+	var limit: float = [34.5, 40.5, 46.0][level] - d.id * 0.18
 	var gas: bool = m.speed < limit and (m.mini_window == 0 or not m.throttle_last)
 	if elapsed < d.id * 0.065:
 		gas = false
@@ -336,6 +336,9 @@ func separate(a: Driver, b: Driver):
 
 
 func _apply_separation(d: Driver, n: Vector2, dist: float, impulse: float):
+	if impulse >= 2.0 and not d.car.bump:
+		d.car.bump = 0.16
+		d.car.bump_angle = d.car.forward().angle_to(-n) - d.car.slip
 	d.car.speed += impulse * n.dot(d.car.forward())
 	var center: Vector2 = track.sample_at(d.car.distance)
 	d.car.pos = center + (d.car.pos + n * dist * 0.51 - center).limit_length(track.WIDTH - 1.16)
@@ -410,7 +413,7 @@ func tick(
 		):
 			d.tow = -1
 			m.nitro = 0
-		if controls:
+		if d.id < controls.size():
 			var c = controls[d.id]
 			m.automatic = bool(c.flags & 16)
 			m.tick(

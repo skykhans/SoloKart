@@ -1,5 +1,5 @@
 extends SceneTree
-const Server = preload("res://src/net/server.gd")
+const Server = preload("res://tests/auth_server.gd")
 const Client = preload("res://src/net/client.gd")
 const DT := 1.0 / 120
 var server := Server.new()
@@ -30,7 +30,8 @@ func _initialize():
 	for i in 8:
 		var c := Client.new()
 		c.outfit = Vector4i(i % 3, i, i % 2, i % Profile.DRIVERS.size())
-		c.connect_to("127.0.0.1", test_port, "")
+		Server.identify(c, i)
+		c.connect_to("127.0.0.1", test_port)
 		players.append(c)
 	pump(120)
 	print("connected ", server.online.size())
@@ -48,6 +49,10 @@ func _initialize():
 	b.command("accept", a.identity)
 	pump()
 	assert(b.info.roster.size() == 2)
+	a.send(1, ["whisper", b.identity, "一起比赛"])
+	pump()
+	assert(b.whispers[a.identity].size() == 1 and not players[2].whispers)
+	assert(a.ping >= 0 and a.population > 0)
 	a.command("create")
 	pump()
 	a.command("room_invite", players[2].identity)
@@ -244,8 +249,6 @@ func _initialize():
 		assert(not a.can_return and not b.can_return)
 		if mode == "ranked":
 			assert(a.info.delta > 0 and a.info.delta == -b.info.delta)
-			var saved := "res://.godot/ranked_%d.key" % OS.get_process_id()
-			assert(a.key.save(saved) == OK)
 			var points: int = a.info.points
 			players.pop_front()
 			a.close()
@@ -253,8 +256,8 @@ func _initialize():
 			assert(not server.online.has(a.identity))
 			a = Client.new()
 			players.push_front(a)
-			a.connect_to("127.0.0.1", test_port, saved)
-			DirAccess.remove_absolute(saved)
+			Server.identify(a, 0)
+			a.connect_to("127.0.0.1", test_port)
 			pump(80)
 			assert(a.state == "podium" and a.results == b.results and a.info.points == points)
 			assert(a.info.delta == -b.info.delta and not a.can_return)
@@ -312,6 +315,40 @@ func _initialize():
 	b.command("block", a.identity)
 	pump()
 	assert(b.contacts.has(a.identity) and "已屏蔽" not in b.contacts[a.identity][1])
+	a.command("leave")
+	pump()
+	server.league.rollover(Time.get_date_string_from_system(true).left(7))
+	server.league.players[b.identity].points = 1400
+	a.command("ranked")
+	b.command("ranked")
+	pump()
+	assert(a.state == "queue" and b.state == "queue")
+	for i in 61:
+		server.tick(1)
+	pump()
+	assert(a.state == "offer" and b.state == "offer")
+	a.command("leave")
+	pump()
+	a.command("create")
+	pump()
+	a.command("bots")
+	a.command("ready")
+	pump()
+	assert(a.users.size() == 2 and a.users[1].begins_with("AI"))
+	a.send(1, ["loaded", a.serial])
+	pump()
+	var practice = server.rooms.values()[0]
+	practice.countdown = 0
+	b.command("watch", practice.code)
+	pump(90)
+	assert(b.state == "racing" and b.slot == -1 and b.race.drivers[1].car.speed > 0)
+	b.drive(1, 1)
+	pump()
+	assert(practice.inputs.size() == 1 and practice.inputs[0].seq == -1)
+	practice.race.deadline = practice.race.elapsed
+	pump()
+	assert(a.state == "podium" and b.state == "lobby" and not server.reports.has(b.identity))
+	assert(a.info.recent[0][5] == 2 and not server.league.players.has(a.users[1]))
 	for c in players:
 		c.close()
 	server.close()

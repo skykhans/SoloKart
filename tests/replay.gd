@@ -21,6 +21,7 @@ func run():
 	game = Main.instantiate()
 	game.profile.path = "res://.godot/replay_%d.cfg" % OS.get_process_id()
 	root.add_child(game)
+	preload("res://tests/auth_server.gd").setup(game)
 	game.set_physics_process(false)
 	game.cfg.mode = 1
 	game.cfg.laps = 5

@@ -2,7 +2,9 @@ extends "res://src/visual/geometry.gd"
 
 const KartView = preload("res://src/kart/kart_view.gd")
 static var aggregate: ImageTexture
-static var road_mat: ShaderMaterial
+var road_mat := ShaderMaterial.new()
+var snowy := false
+var daylight := 0.0
 var pavilions := preload("res://src/track/pavilions.gd").new()
 var marks := MultiMesh.new()
 var mark_cursor := 0
@@ -12,6 +14,11 @@ var karts := []
 var crates := []
 var spills := {}
 var sun := DirectionalLight3D.new()
+var env := Environment.new()
+var tone: Color
+var weather_step := -1
+var precipitation: MultiMeshInstance3D
+var low_quality := false
 var shadow_quality := -1
 var scenery := StandardMaterial3D.new()
 
@@ -30,12 +37,12 @@ func set_shadows(quality: int):
 
 func build(course):
 	track = course
+	snowy = track.index in [2, 5]
 	var world := WorldEnvironment.new()
-	var env := Environment.new()
 	var sky := ShaderMaterial.new()
 	sky.shader = preload("res://src/visual/peaks.gdshader")
 	sky.set_shader_parameter("mountains", preload("res://assets/world/clouds.png"))
-	var tone := Color(["fffaf3", "ffc1a2", "97b8eb", "ffdfdf", "ffefbe", "93c7de"][track.index])
+	tone = Color(["fffaf3", "ffc1a2", "97b8eb", "ffdfdf", "ffefbe", "93c7de"][track.index])
 	sky.set_shader_parameter("tint", tone)
 	sky.set_shader_parameter("aurora", track.index == 2)
 	sun.light_color = tone
@@ -52,7 +59,9 @@ func build(course):
 	world.environment = env
 	add_child(world)
 	sun.rotation_degrees = Vector3(-48, -38, 0)
-	sun.light_energy = [0.39, 0.37, 0.24, 0.35, 0.43, 0.28][track.index]
+	daylight = [0.39, 0.37, 0.24, 0.35, 0.43, 0.28][track.index]
+	sun.light_energy = daylight
+	sun.shadow_blur = 1.6
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(sun)
 	scenery.vertex_color_use_as_albedo = true
@@ -67,9 +76,70 @@ func build(course):
 	marks.instance_count = 512
 	marks.visible_instance_count = 0
 	trails.multimesh = marks
-	trails.material_override = material("303346")
+	var rubber := StandardMaterial3D.new()
+	rubber.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rubber.albedo_color = Color("282a37a8")
+	trails.material_override = rubber
 	trails.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trails)
+
+
+func build_precipitation():
+	var flakes := MultiMesh.new()
+	flakes.transform_format = MultiMesh.TRANSFORM_3D
+	flakes.mesh = QuadMesh.new()
+	flakes.instance_count = 1500
+	var rng := RandomNumberGenerator.new()
+	rng.seed = track.index + 1
+	for i in flakes.instance_count:
+		var offset := Vector3(rng.randf() * 32, rng.randf() * 18, rng.randf() * 32)
+		flakes.set_instance_transform(i, Transform3D(Basis.IDENTITY, offset))
+	var shader := ShaderMaterial.new()
+	shader.shader = preload("res://src/visual/precipitation.gdshader")
+	shader.set_shader_parameter("snow", snowy)
+	precipitation = MultiMeshInstance3D.new()
+	precipitation.multimesh = flakes
+	precipitation.material_override = shader
+	precipitation.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	precipitation.custom_aabb = AABB(Vector3(-16, -9, -16), Vector3(32, 18, 32))
+	add_child(precipitation)
+
+
+func weather(seconds: float, quality: int, eye := Vector3.ZERO):
+	var intensity := smoothstep(0.3, 1.0, sin(seconds * TAU / 72 + track.index)) * smoothstep(0, 5, seconds)
+	var count := int(intensity * [0, 800, 1500][quality])
+	if count and not precipitation:
+		build_precipitation()
+	if precipitation:
+		precipitation.visible = count > 0
+		if count:
+			precipitation.position = eye
+			precipitation.multimesh.visible_instance_count = count
+			precipitation.material_override.set_shader_parameter("seconds", seconds)
+	var step := int(seconds * 8)
+	if weather_step == step and low_quality == (quality == 0):
+		return
+	weather_step = step
+	low_quality = quality == 0
+	var night := 0.5 - 0.5 * cos(seconds * TAU / 150)
+	var sunset := sin(night * PI)
+	var light := tone.lerp(Color("ffb480"), sunset * 0.48).lerp(Color("607bcc"), night * 0.84)
+	var flash := 0.0
+	if not snowy and not low_quality:
+		var storm_time := fposmod(seconds + track.index * 72 / TAU, 72.0)
+		flash = 1.0 - smoothstep(0.0, 0.45, absf(storm_time - 18.0))
+	var coverage := 0.0 if low_quality else intensity
+	road_mat.set_shader_parameter("wet", 0.0 if snowy else coverage)
+	road_mat.set_shader_parameter("snow", coverage if snowy else 0.0)
+	sun.light_color = light
+	sun.light_energy = daylight * (1.0 - 0.31 * intensity - 0.2 * night + 0.32 * flash)
+	sun.rotation_degrees.x = -48 + 27 * night
+	env.fog_light_color = light
+	env.fog_density = 0.0022 + 0.004 * intensity
+	env.ambient_light_color = Color("cadfff").lerp(Color("8299d0"), night)
+	env.sky.sky_material.set_shader_parameter("tint", light.lerp(Color("96aabf"), 0.25 * intensity))
+	env.sky.sky_material.set_shader_parameter("night", night)
+	env.sky.sky_material.set_shader_parameter("lightning", flash)
 
 
 func flush_scenery(cast_shadows := true):
@@ -215,10 +285,8 @@ func build_road():
 		var grain := Image.create_from_data(256, 256, false, Image.FORMAT_L8, pixels)
 		grain.generate_mipmaps()
 		aggregate = ImageTexture.create_from_image(grain)
-	if not road_mat:
-		road_mat = ShaderMaterial.new()
-		road_mat.shader = preload("res://src/visual/flagstone.gdshader")
-		road_mat.set_shader_parameter("aggregate", aggregate)
+	road_mat.shader = preload("res://src/visual/flagstone.gdshader")
+	road_mat.set_shader_parameter("aggregate", aggregate)
 	road.material_override = road_mat
 	add_child(road)
 	for x in 24:
@@ -311,7 +379,7 @@ func clear_grid():
 	spills.clear()
 
 
-func prepare_grid(race, outfits: Array, ghost: bool, users := [], slot := 0):
+func prepare_grid(race, outfits: Array, ghost: bool, users := [], slot := 0, flames := []):
 	clear_grid()
 	for d in race.drivers:
 		var name_tag: String = race.NAMES[d.id] if d.id else ""
@@ -327,6 +395,7 @@ func prepare_grid(race, outfits: Array, ghost: bool, users := [], slot := 0):
 		if race.teams:
 			outfit.y = 3 if d.id % 2 == 0 else 1
 		build_car(race.COLORS[outfit.y], outfit.x, outfit.z, name_tag, false, outfit.w)
+		karts.back().set_flame(flames[d.id] if d.id < flames.size() else d.id % 3)
 	if ghost:
 		build_car("7eeed4", race.drivers[0].car.model, 0, "最佳", true)
 	for box in race.boxes:
@@ -348,6 +417,7 @@ func sync(race, active: bool, ghost: PackedVector4Array, dt: float):
 		rotor.rotation.z = race.elapsed * 0.48
 	for d in race.drivers:
 		var k = karts[d.id]
+		k.low_quality = low_quality
 		var m = d.car
 		var show: bool = not d.finish or race.mode == race.TRIAL
 		k.visible = show
@@ -360,7 +430,7 @@ func sync(race, active: bool, ghost: PackedVector4Array, dt: float):
 		var side := 0.0
 		if m.wall > 0:
 			side = (m.pos - track.sample_at(m.distance)).dot(track.tangent(m.distance).rotated(PI / 2))
-		k.drive(m, dt, active, side)
+		k.drive(m, dt, active, side, d.slow > 0, d.unstable > 0)
 		k.shield.visible = d.shield > 0 or d.safe > 0
 		if active:
 			if k.visible and m.drift and not m.airborne:
@@ -413,7 +483,7 @@ func trace_wheels(id: int, kart: Node3D, distance: float):
 		for i in [1, 2]:
 			var start: Vector3 = contacts[id][i]
 			var delta := points[i] - start
-			var axes := Basis.looking_at(delta).scaled_local(Vector3(0.28, 0.014, delta.length() + 0.04))
+			var axes := Basis.looking_at(delta).scaled_local(Vector3(0.34, 0.014, delta.length() + 0.08))
 			marks.set_instance_transform(mark_cursor, Transform3D(axes, start + delta * 0.5))
 			mark_cursor = (mark_cursor + 1) % marks.instance_count
 		marks.visible_instance_count = mini(marks.instance_count, marks.visible_instance_count + 2)

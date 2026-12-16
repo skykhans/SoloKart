@@ -121,8 +121,12 @@ func label(i: int) -> String:
 	return OS.get_keycode_string(keys[i])
 
 
-func steering(sensitivity: int) -> float:
-	var stick := Input.get_joy_axis(pad_device, JOY_AXIS_LEFT_X)
-	if absf(stick) > 0.16:
-		return clampf(signf(stick) * (absf(stick) - 0.16) / 0.84 * sensitivity * 0.1, -1, 1)
-	return Input.get_axis("left", "right")
+static func stick_turn(axis: float, sensitivity: int, deadzone: int) -> float:
+	var threshold := deadzone * 0.01
+	var travel := maxf(0, absf(axis) - threshold) / (1.0 - threshold)
+	return signf(axis) * pow(travel, 10.0 / sensitivity)
+
+
+func steering(sensitivity: int, deadzone: int) -> float:
+	var turn := stick_turn(Input.get_joy_axis(pad_device, JOY_AXIS_LEFT_X), sensitivity, deadzone)
+	return turn if turn else Input.get_axis("left", "right")

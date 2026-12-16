@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D aggregate : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform float wet;
+uniform float snow;
 void fragment() {
     vec2 tile = UV * vec2(0.5, 0.85);
     tile.x += 0.5 * mod(floor(tile.y), 2.0);
@@ -21,4 +23,19 @@ void fragment() {
     ALBEDO = mix(COLOR.rgb,vec3(0.64,0.51,0.27),gold)*shade;
     ROUGHNESS = 0.79;
     SPECULAR = 0.15;
+    if (wet > 0.0) {
+        float ripples = texture(aggregate, UV * vec2(0.003, 0.006)).r;
+        float pool = wet * smoothstep(0.15, 0.84, ripples * 0.7 + moss * 0.3) * grout;
+        ALBEDO *= 1.0 - 0.28 * wet;
+        ROUGHNESS = mix(0.63, 0.22, pool);
+        SPECULAR = mix(0.24, 0.58, pool);
+        float grazing = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+        EMISSION = vec3(0.11, 0.16, 0.21) * pool * grazing;
+    }
+    if (snow > 0.0) {
+        float bank = smoothstep(4.2, 7.8, abs(UV.x) + 2.3 * (moss - 0.5));
+        float frost = snow * smoothstep(0.32, 0.94, bank + 0.46 * moss + 0.18 * grain);
+        ALBEDO = mix(ALBEDO, vec3(0.82, 0.91, 1.0) * (0.88 + grain * 0.12), frost);
+        ROUGHNESS = 0.93;
+    }
 }

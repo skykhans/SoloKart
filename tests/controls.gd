@@ -34,6 +34,7 @@ func run():
 	game = Main.instantiate()
 	game.profile.path = path
 	root.add_child(game)
+	preload("res://tests/auth_server.gd").setup(game)
 	game.set_physics_process(false)
 	await process_frame
 	for i in 10:
@@ -57,6 +58,15 @@ func run():
 	assert(game.value("帧率上限") == "120" and Engine.max_fps == 60)
 	choose("画质")
 	assert(root.msaa_3d == Viewport.MSAA_4X)
+	choose("画质")
+	assert(game.value("画质") == "自动 · 标准")
+	for i in 100:
+		game.sample_quality(1.0 / 30)
+	assert(game.quality == 0 and root.scaling_3d_scale == 0.75)
+	for i in 1000:
+		game.sample_quality(1.0 / 70)
+	assert(game.quality == 1 and root.scaling_3d_scale == 1)
+	game.adjust("画质", -1)
 	choose("帧率上限")
 	assert(game.value("帧率上限") == "144" and Engine.max_fps == 60)
 	assert(game.hud.buttons.back().end.y < 666)
@@ -67,6 +77,11 @@ func run():
 	game.back()
 	choose("操作设置")
 	choose("手柄灵敏度")
+	choose("摇杆死区")
+	assert(game.value("摇杆死区") == "18%")
+	assert(game.controls.stick_turn(0.17, 10, 18) == 0)
+	assert(game.controls.stick_turn(-1, 5, 18) == -1)
+	assert(game.controls.stick_turn(0.6, 5, 18) < game.controls.stick_turn(0.6, 15, 18))
 	choose("按键设置")
 	await process_frame
 	choose("油门")
@@ -92,9 +107,11 @@ func run():
 	game = Main.instantiate()
 	game.profile.path = path
 	root.add_child(game)
+	preload("res://tests/auth_server.gd").setup(game)
 	game.set_physics_process(false)
 	assert(game.controls.pad_label(6) == "RS" and game.controls.pad_label(5) == "RB")
 	assert(game.cfg.sensitivity == 11 and game.cfg.bindings[0] == KEY_I)
+	assert(game.cfg.deadzone == 18)
 	assert(game.Academy.new(0).hint(game.controls).contains(" I，"))
 	choose("快速开赛")
 	assert(Engine.max_fps == 144)

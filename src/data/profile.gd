@@ -1,4 +1,11 @@
 extends RefCounted
+signal saved
+
+const CLOUD_FIELDS := [
+	"nickname", "avatar", "flame", "onboarded", "model", "paint", "helmet", "driver", "coins", "xp", "owned", "owned_drivers",
+	"owned_helmets", "medals", "lessons", "licenses", "exam_times", "career", "cup", "cups",
+	"quest_day", "quest_prog", "quest_claimed", "starts", "finishes", "wins", "drifts", "sprays"
+]
 const Circuit = preload("res://src/track/circuit.gd")
 const Controls = preload("res://src/app/controls.gd")
 const Motor = preload("res://src/kart/motor.gd")
@@ -53,6 +60,7 @@ var data := {
 	"bindings": Controls.DEFAULTS.duplicate(),
 	"pad_bindings": Controls.PAD.duplicate(),
 	"sensitivity": 10,
+	"deadzone": 16,
 	"rumble": true,
 	"colorblind": false,
 	"cam_shake": true,
@@ -67,10 +75,15 @@ var data := {
 	"reverse": false,
 	"driver": 0,
 	"nickname": "无名车手",
+	"avatar": 6,
+	"flame": 0,
 	"onboarded": false
 }
-const VERSION := 2
+const VERSION := 4
+const FLAMES := ["青焰", "金焰", "紫焰"]
 static var LIMITS := {
+	"avatar": [1, 9],
+	"flame": [0, 2],
 	"mode": [0, 5],
 	"route": [0, Circuit.NAMES.size() - 1],
 	"laps": [1, 5],
@@ -82,10 +95,11 @@ static var LIMITS := {
 	"volume": [0, 10],
 	"music": [0, 10],
 	"career": [0, 3],
-	"quality": [0, 2],
+	"quality": [0, 3],
 	"fps": [0, 4],
 	"resolution": [0, 3],
 	"sensitivity": [5, 15],
+	"deadzone": [0, 30],
 	"ui_scale": [8, 12],
 	"driver": [0, DRIVERS.size() - 1]
 }
@@ -111,14 +125,15 @@ func load_data():
 	if loaded.load(source) != OK:
 		return
 	var version = loaded.get_value("meta", "version", 0)
-	if version is not int or version not in [0, 1, VERSION]:
+	if version is not int or version < 0 or version > VERSION:
 		error = "存档版本不兼容，本次进度不会保存"
 		return
 	error = "存档数据异常，本次进度不会保存"
 	var candidate := data.duplicate(true)
 	if loaded.has_section("profile"):
 		for k in data:
-			if version == VERSION and not loaded.has_section_key("profile", k):
+			var since: int = {"avatar": 3, "flame": 3, "deadzone": 4}.get(k, 2)
+			if version >= since and not loaded.has_section_key("profile", k):
 				return
 			candidate[k] = loaded.get_value("profile", k, data[k])
 	elif not version and (loaded.has_section("drive") or loaded.has_section("record")):
@@ -206,6 +221,57 @@ func valid_profile(p: Dictionary) -> bool:
 	return true
 
 
+func cloud_data() -> Dictionary:
+	var values := {}
+	for k in CLOUD_FIELDS:
+		values[k] = data[k]
+	var snapshot := {"version": 1, "profile": values, "times": {}, "splits": {}}
+	for section in ["times", "splits"]:
+		if cfg.has_section(section):
+			for id in cfg.get_section_keys(section):
+				snapshot[section][id] = cfg.get_value(section, id)
+	return snapshot
+
+
+# JSON numbers arrive as floats. Only restore integer fields after checking for fractions.
+static func restore_numbers(value):
+	if value is float and is_finite(value) and floor(value) == value:
+		return int(value)
+	if value is Array:
+		return value.map(restore_numbers)
+	if value is Dictionary:
+		for k in value:
+			value[k] = restore_numbers(value[k])
+	return value
+
+
+func restore_cloud(snapshot: Dictionary) -> bool:
+	if snapshot.get("version") != 1 or snapshot.get("profile") is not Dictionary:
+		return false
+	var candidate := data.duplicate(true)
+	for k in CLOUD_FIELDS:
+		candidate[k] = restore_numbers(snapshot.profile.get(k))
+	if not valid_profile(candidate):
+		return false
+	var records := ConfigFile.new()
+	for section in ["times", "splits"]:
+		if snapshot.get(section) is not Dictionary:
+			return false
+		for id in snapshot[section]:
+			if not ("r" + id).is_valid_ascii_identifier():
+				return false
+			var value = snapshot[section][id]
+			if section == "times" and not valid_number(value, 0, INF):
+				return false
+			if section == "splits" and (value is not Array or not value.all(func(t): return valid_number(t, 0, INF))):
+				return false
+			records.set_value(section, id, value)
+	data.merge(candidate, true)
+	cfg = records
+	refresh_quests()
+	return true
+
+
 func replace_file(target: String, bytes: PackedByteArray) -> bool:
 	var temp := target + ".tmp"
 	var file := FileAccess.open(temp, FileAccess.WRITE)
@@ -227,11 +293,13 @@ func save():
 	for k in data:
 		cfg.set_value("profile", k, data[k])
 	error = "" if replace_file(path, cfg.encode_to_text().to_utf8_buffer()) else "存档写入失败，请检查磁盘权限"
+	if not error:
+		saved.emit()
 
 
 func key(route: int = data.route, rev: bool = data.reverse) -> String:
 	var parts := PackedStringArray(
-		["physics3", str(route), str(data.laps), str(data.model), str(int(data.auto))]
+		["physics4", str(route), str(data.laps), str(data.model), str(int(data.auto))]
 	)
 	if rev:
 		parts.append("rev")

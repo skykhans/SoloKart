@@ -15,11 +15,14 @@ const FIELDS := [
 	"spray",
 	"automatic",
 	"follow_up",
+	"pedal_buffer",
 	"cut",
 	"chained",
 	"mini",
 	"nitro",
 	"wall",
+	"bump",
+	"bump_angle",
 	"altitude",
 	"vertical_speed",
 	"pitch",
@@ -41,6 +44,11 @@ var laps := 1
 var hidden := false
 var owner := ""
 var users := []
+var spectators := []
+var bots := 0
+var grid := []
+var flames := []
+var labels := []
 var outfits := []
 var ready := []
 var invitations := {}
@@ -59,7 +67,7 @@ func _init(room: String, index: int, competitive: bool):
 
 
 func rules() -> Dictionary:
-	return {"mode": mode, "laps": laps, "hidden": hidden, "owner": owner}
+	return {"mode": mode, "laps": laps, "hidden": hidden, "owner": owner, "bots": bots}
 
 
 static func create_race(track, rule: int, goal: int, count: int) -> Session:
@@ -74,7 +82,13 @@ func begin(track, number: int):
 	serial = number
 	frame = 0
 	countdown = 3.0
-	race = create_race(track, mode, laps, users.size())
+	grid = users.duplicate()
+	for i in bots:
+		grid.append("AI · " + Session.NAMES[i + 1])
+		outfits.append(Vector4i(i % 3, i + 1, i % 2, i % 5))
+		flames.append(i % 3)
+		labels.append(grid.back())
+	race = create_race(track, mode, laps, grid.size())
 	ready.clear()
 	inputs.clear()
 	loading = 15
@@ -117,7 +131,7 @@ func snapshot() -> PackedFloat32Array:
 		values.append(d.finish)
 		values.append(d.gates)
 		values.append(d.safe)
-		values.append(inputs[d.id].seq)
+		values.append(inputs[d.id].seq if d.id < inputs.size() else -1)
 		for field in FIELDS:
 			values.append(float(m.get(field)))
 	if race.items:

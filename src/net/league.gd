@@ -220,6 +220,7 @@ func summary(id: String) -> Dictionary:
 				roster.append(key)
 	return {
 		"id": id,
+		"recent": p.get("recent", []),
 		"season": season,
 		"rank": rank_name(p),
 		"points": p.points,

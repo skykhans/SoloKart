@@ -7,6 +7,8 @@ var times := PackedFloat64Array()
 var frames: Array[Dictionary] = []
 var time := 0.0
 var paused := false
+var labels := []
+var saved := false
 
 
 func capture(race):
@@ -35,6 +37,12 @@ func capture(race):
 			flags |= 4
 		if m.airborne:
 			flags |= 8
+		if m.drift:
+			flags |= 16
+			if m.drift_age >= 0.23:
+				flags |= 32
+		if m.mini and m.spray in [m.Spray.DOUBLE, m.Spray.CHAIN, m.Spray.LAND]:
+			flags |= 64
 		effects.append(flags)
 	var crates := 0
 	for i in race.boxes.size():
@@ -53,7 +61,7 @@ func duration() -> float:
 
 
 func seek(t: float):
-	time = clampf(t, 0.0, duration())
+	time = clampf(t, times[0], duration())
 	if time == duration():
 		paused = true
 
@@ -81,9 +89,13 @@ func play(world, dt: float):
 		var flags: int = state.effects[j]
 		kart.shield.visible = bool(flags & 1)
 		kart.fire.visible = bool(flags & 2)
+		kart.low_quality = world.low_quality
+		kart.tire_fx(bool(flags & 16), bool(flags & 32), not paused)
 		if kart.contact:
 			kart.contact.visible = not (flags & 8)
 		kart.pose(m.y, m.z, m.w, 0.0, bool(flags & 4), 0.0 if paused else dt)
+		if flags & 64:
+			kart.fire.scale.z += 0.32
 	if world.karts.size() > a.poses.size():
 		world.karts.back().visible = false
 	for rotor in world.pavilions.rotors:

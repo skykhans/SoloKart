@@ -4,7 +4,6 @@ const Session = preload("res://src/race/session.gd")
 const Circuit = preload("res://src/track/circuit.gd")
 var state := "connecting"
 var error := ""
-var key: CryptoKey
 var info := {}
 var standings := {}
 var contacts := {}
@@ -12,6 +11,16 @@ var offers := {}
 var team := ""
 var social_notice := ""
 var chats := []
+var whispers := {}
+var nickname := ""
+var flame := 0
+var labels := []
+var flames := []
+var ping := -1
+var ping_timer := 0.0
+var population := 0
+var silent := 0.0
+var interrupted := false
 var room_code := ""
 var route := 0
 var users := []
@@ -36,27 +45,19 @@ var timeout := 10.0
 var offsets := []
 var age := 0.0
 var identity := ""
+var session_token := ""
 var pending_inputs := []
 
 
-func connect_to(host: String, port := PORT, file := "user://online.key"):
-	var websocket := host.begins_with("wss://") or host.begins_with("ws://")
-	if not websocket and (OS.has_feature("web") or "://" in host):
-		fail("请输入 ws:// 或 wss:// 游戏服务器地址")
+func connect_to(host: String, port := PORT):
+	if host.is_empty() or "://" in host:
+		fail("请输入对局服务器的 IP 或域名")
 		return
-	if file and FileAccess.file_exists(file):
-		key = CryptoKey.new()
-		if key.load(file) != OK:
-			fail("车手密钥读取失败")
-			return
-	else:
-		key = crypto.generate_rsa(2048)
-		if file and key.save(file) != OK:
-			fail("车手密钥保存失败")
-			return
-	identity = key.save_to_string(true).sha256_text().left(12)
-	peer = WebSocketMultiplayerPeer.new() if websocket else ENetMultiplayerPeer.new()
-	var status: Error = peer.create_client(host) if websocket else peer.create_client(host, port)
+	if not session_token:
+		fail("请先登录账号")
+		return
+	peer = ENetMultiplayerPeer.new()
+	var status: Error = peer.create_client(host, port)
 	if status != OK:
 		fail("连接失败")
 
@@ -70,9 +71,18 @@ func tick(dt: float):
 	if state == "error":
 		return
 	poll()
+	if state == "error":
+		return
 	if state == "connecting":
 		timeout -= dt
-	if timeout <= 0 or peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+	else:
+		ping_timer -= dt
+		silent += dt
+		if ping_timer <= 0:
+			send(1, ["ping", Time.get_ticks_msec()])
+			ping_timer = 2
+	if timeout <= 0 or silent > 12 or peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		interrupted = true
 		fail("连接中断，请重新连接")
 	age += dt
 	if state == "queue":
@@ -96,7 +106,11 @@ func drive(turn: float, flags: int):
 func receive(id: int, msg: Array):
 	if id != 1:
 		return
+	silent = 0
 	match msg[0]:
+		"pong":
+			ping = Time.get_ticks_msec() - msg[1]
+			population = msg[2]
 		"challenge":
 			if msg[1] != PROTOCOL:
 				fail("版本不匹配")
@@ -104,18 +118,19 @@ func receive(id: int, msg: Array):
 			if msg[3] != simulation_digest():
 				fail("赛道或车辆配置不一致，请使用同一发行包")
 				return
-			send(
-				1,
-				[
-					"login",
-					PROTOCOL,
-					key.save_to_string(true),
-					crypto.sign(HashingContext.HASH_SHA256, msg[2], key),
-					outfit
-				]
-			)
+			var proof := crypto.hmac_digest(HashingContext.HASH_SHA256, session_token.sha256_buffer(), msg[2])
+			send(1, ["account", PROTOCOL, identity, proof, outfit, nickname, flame])
 		"error":
 			fail(msg[1])
+		"whisper":
+			var other: String = msg[1] if msg[1] != identity else msg[2]
+			var lines: Array = whispers.get(other, [])
+			lines.append(("你" if msg[1] == identity else other) + "  " + msg[3])
+			if lines.size() > 8:
+				lines.pop_front()
+			whispers[other] = lines
+			if msg[1] != identity:
+				social_notice = "收到私聊 · " + other
 		"chat":
 			chats.append("%s: %s" % [msg[1], msg[2]])
 			if chats.size() > 4:
@@ -157,6 +172,7 @@ func receive(id: int, msg: Array):
 			users = msg[3]
 			ready = msg[4]
 			rules = msg[5]
+			labels = msg[6]
 			state = "room"
 		"begin":
 			serial = msg[1]
@@ -166,7 +182,13 @@ func receive(id: int, msg: Array):
 			rules = msg[5]
 			slot = users.find(identity)
 			outfits = msg[6]
+			labels = msg[7]
+			flames = msg[8]
 			race = Room.create_race(Circuit.new(route), rules.mode, rules.laps, users.size())
+			if slot >= 0:
+				race.replay = Session.Replay.new()
+				race.replay.labels = labels
+				race.replay.stride = 1
 			frame = -1
 			loaded = 0
 			seq = 0
@@ -191,26 +213,10 @@ func receive(id: int, msg: Array):
 			for d in race.drivers:
 				offsets[d.id] = d.car.pos + offsets[d.id] * maxf(0, 1 - age * 20)
 			Room.apply(race, values)
-			var ack := int(values[4 + slot * (Room.FIELDS.size() + 6) + 5])
-			while pending_inputs and pending_inputs[0][0] <= ack:
-				pending_inputs.pop_front()
-			var local = race.drivers[slot]
-			if not local.finish and countdown == 0:
-				for sample in pending_inputs:
-					var flags: int = sample[2]
-					local.car.automatic = bool(flags & 16)
-					for i in 2:
-						local.car.tick(
-							1.0 / 120,
-							race.track,
-							sample[1] * (0.58 if local.unstable > 0 else 1.0),
-							bool(flags & 1),
-							bool(flags & 2),
-							bool(flags & 4),
-							bool(flags & 8) and not race.items
-						)
-			if local.slow > 0:
-				local.car.speed = minf(local.car.speed, 24)
+			if slot >= 0 and countdown == 0:
+				race.tick_number = roundi(race.elapsed * 120)
+				race.replay.capture(race)
+				predict(int(values[4 + slot * (Room.FIELDS.size() + 6) + 5]))
 			for d in race.drivers:
 				offsets[d.id] -= d.car.pos
 				if offsets[d.id].length() > 6:
@@ -230,3 +236,21 @@ func receive(id: int, msg: Array):
 			winner = msg[4]
 			scores = msg[5]
 			state = "podium"
+
+
+func predict(ack: int):
+	while pending_inputs and pending_inputs[0][0] <= ack:
+		pending_inputs.pop_front()
+	var local = race.drivers[slot]
+	if local.finish:
+		return
+	for sample in pending_inputs:
+		var flags: int = sample[2]
+		local.car.automatic = bool(flags & 16)
+		for i in 2:
+			local.car.tick(
+				1.0 / 120, race.track, sample[1] * (0.58 if local.unstable > 0 else 1.0),
+				bool(flags & 1), bool(flags & 2), bool(flags & 4), bool(flags & 8) and not race.items
+			)
+	if local.slow > 0:
+		local.car.speed = minf(local.car.speed, 24)

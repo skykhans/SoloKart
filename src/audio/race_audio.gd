@@ -91,8 +91,10 @@ func driving_event(event: String):
 			play_tone(effects, 100, 0.14, -50, 1.3)
 		"氮气":
 			play_tone(effects, 120, 0.55, 530, 1.7)
-		"小喷":
+		"小喷", "断位喷", "空喷", "落地喷":
 			play_tone(effects, 180, 0.22, 360, 1.1)
+		"双喷", "连喷":
+			play_tone(effects, 280, 0.28, 510, 1.1)
 		"来袭":
 			play_tone(effects, 1150, 0.26, -640, 0)
 		"道具":

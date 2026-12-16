@@ -30,6 +30,26 @@ func build(world, track):
 			)
 		world.part(base, Vector3(15, 1.3, 15), "a2aaa0", "wheel")
 		world.part(base + Vector3.UP * 0.65, Vector3(14, 0.22, 14), GOLD, "wheel")
+		if track.index != 3:
+			for side in [-1, 1]:
+				var pine: Vector3 = base + axis.x * side * 6.3
+				world.part(pine + Vector3.UP * 2.3, Vector3(0.44, 5, 0.44), "503731", "wheel")
+				for tier in 3:
+					var size := 3.9 - tier * 0.76
+					var tip: Vector3 = pine + Vector3.UP * (2.7 + tier * 1.26 + side * 0.38)
+					world.part(tip, Vector3(size, 2.7, size), ["154a47", "27655b", "47826c"][tier], "cone")
+					if world.snowy:
+						world.part(tip + Vector3.UP * 0.52, Vector3(size * 0.76, 2.0, size * 0.76), "d5ecff", "cone")
+		if track.index in [1, 3]:
+			var cascade := MeshInstance3D.new()
+			cascade.mesh = QuadMesh.new()
+			cascade.mesh.size = Vector2(3.6, 30)
+			cascade.material_override = ShaderMaterial.new()
+			cascade.material_override.shader = preload("res://src/visual/waterfall.gdshader")
+			cascade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cascade.position = base + axis.z * 7.6 - Vector3.UP * 14.4
+			cascade.rotation = yaw
+			world.add_child(cascade)
 		for floor_index in levels:
 			var origin := base + Vector3.UP * (0.7 + floor_index * 5.8)
 			var radius := 5.1 - floor_index * 0.58

@@ -16,10 +16,18 @@ void fragment() {
     vec3 base = COLOR.rgb;
     ROUGHNESS = UV.x;
     METALLIC = UV.y;
-    if (UV.y > 0.4) {
-        float sky = smoothstep(-0.18, 0.22, reflect(-VIEW, n).y);
+    if (UV.x > 0.9) {
+        float angle = atan(local_pos.y, local_pos.z);
+        float tread = angle * 34.0 + abs(local_pos.x) * 14.0;
+        float cut = smoothstep(0.66, 0.96, sin(tread)) / (1.0 + fwidth(tread));
+        base *= 1.0 - cut * 0.42;
+        SPECULAR = 0.24;
+    } else if (UV.y > 0.4) {
+        vec3 reflected = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, n);
+        float sky = smoothstep(-0.18, 0.22, reflected.y);
         base *= 0.82 + 0.38 * sky;
-        EMISSION = base * (0.13 + 0.24 * rim + 0.32 * fill);
+        float glint = pow(max(0.0, 1.0 - abs(reflected.y - 0.31)), 16.0);
+        EMISSION = base * (0.13 + 0.24 * rim + 0.32 * fill) + vec3(0.34, 0.29, 0.19) * glint;
     } else if (UV.x < 0.3) {
         vec3 p = local_pos * 15.0;
         float wave = p.x + 0.7*p.z + sin(p.y + sin(p.z)) + 0.3*sin(3.0*p.y + p.x);

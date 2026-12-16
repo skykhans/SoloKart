@@ -1,6 +1,6 @@
 extends SceneTree
 const Main = preload("res://src/app/main.tscn")
-const Server = preload("res://src/net/server.gd")
+const Server = preload("res://tests/auth_server.gd")
 var server := Server.new()
 var games := []
 var dt := 1.0 / 120
@@ -26,17 +26,8 @@ func select_row(g, label):
 
 
 func run():
-	var websocket := "--ws" in OS.get_cmdline_user_args()
-	var test_port: int
-	if websocket:
-		var tcp := TCPServer.new()
-		assert(tcp.listen(0, "127.0.0.1") == OK)
-		test_port = tcp.get_local_port()
-		tcp.stop()
-		assert(server.listen("127.0.0.1", test_port, "", true) == OK)
-	else:
-		assert(server.listen("127.0.0.1", 0, "") == OK)
-		test_port = server.peer.host.get_local_port()
+	assert(server.listen("127.0.0.1", 0, "") == OK)
+	var test_port := server.peer.host.get_local_port()
 	for i in 2:
 		var g = Main.instantiate()
 		g.profile.path = "res://.godot/net_test_%d_%d.cfg" % [OS.get_process_id(), i]
@@ -44,7 +35,7 @@ func run():
 		g.set_physics_process(false)
 		g.online.set_physics_process(false)
 		g.online.port = test_port
-		g.online.key_file = g.profile.path + ".key"
+		Server.setup(g, i)
 		g.cfg.model = 2 - i
 		g.cfg.driver = i
 		g.cfg.helmet = i
@@ -52,8 +43,6 @@ func run():
 		games.append(g)
 		select_row(g, "联机大厅")
 		await process_frame
-		if websocket:
-			g.online.field.text = "ws://127.0.0.1:%d/ws" % test_port
 		select_row(g, "连接服务器")
 	pump(80)
 	await process_frame
@@ -161,6 +150,7 @@ func run():
 	b.cfg.paint = 7
 	pump(40)
 	select_row(b, "联机大厅")
+	b.online.field.text = a.online.host
 	select_row(b, "连接服务器")
 	pump(80)
 	assert(b.page == "drive" and b.online.client.identity == uid)
@@ -176,10 +166,19 @@ func run():
 	room.race.deadline = room.race.elapsed
 	pump()
 	assert(a.online.view == "podium" and server.reports.has(uid))
+	select_row(a, "保存录像")
+	assert("保存录像" not in a.rows and a.online.client.race.replay.saved)
+	var recorded = a.online.client.race.replay
+	select_row(a, "观看回放")
+	pump()
+	assert(a.page == "replay" and a.race.replay.duration() > 0)
+	a.back()
+	assert(a.online.view == "podium")
 	select_row(a, "返回原房间")
 	pump()
 	assert(a.online.view == "room" and a.online.client.room_code == code)
 	select_row(b, "联机大厅")
+	b.online.field.text = a.online.host
 	select_row(b, "连接服务器")
 	pump(80)
 	assert(b.online.view == "podium" and b.online.client.results == a.online.client.results)
@@ -217,6 +216,7 @@ func run():
 	pump()
 	assert(a.online.view == "lobby" and server.rooms.is_empty() and server.membership.is_empty())
 	select_row(b, "联机大厅")
+	b.online.field.text = a.online.host
 	select_row(b, "连接服务器")
 	pump(80)
 	assert(b.online.view == "lobby")
@@ -247,7 +247,11 @@ func run():
 	pump(60)
 	assert("+16" in a.online.lines()[0] and "-16" in b.online.lines()[0])
 	for g in games:
-		assert(g.rows == ["返回联机大厅"])
+		assert(g.ceremony and g.ceremony.places.size() == 2)
+		assert(g.ceremony.places[0].label == g.online.client.labels[0])
+		g._process(0.8)
+		g.end_ceremony()
+		assert("返回联机大厅" in g.rows)
 		select_row(g, "返回联机大厅")
 	pump()
 	assert(server.reports.is_empty() and server.rooms.is_empty())
@@ -280,9 +284,45 @@ func run():
 	a.back()
 	pump()
 	assert(a.online.view == "lobby")
+	var lost = a.online.client
+	server.peer.disconnect_peer(server.online[lost.identity])
+	pump(260)
+	assert(a.online.client != lost and a.online.view == "lobby")
+	a.online.disconnect_game()
+	b.online.disconnect_game()
+	select_row(b, "车手档案")
+	select_row(b, "联机录像")
+	assert(b.recordings.files.is_empty())
+	select_row(a, "车手档案")
+	select_row(a, "联机录像")
+	await process_frame
+	assert(a.recordings.files.size() == 1)
+	assert(a.Circuit.NAMES[0] in a.hud.dialog_note() and "暂无录像" in b.hud.dialog_note())
+	select_row(a, "播放录像")
+	assert(a.page == "replay" and a.race.replay.times == recorded.times)
+	assert(a.race.replay.labels == recorded.labels and a.race.replay.frames.back() == recorded.frames.back())
+	a._process(0.1)
+	a.back()
+	assert(a.page == "library")
+	var recording: String = a.recordings.folder.path_join(a.recordings.files[0])
+	var damaged := FileAccess.open(recording, FileAccess.READ_WRITE)
+	damaged.seek_end(-1)
+	var last := damaged.get_8()
+	damaged.seek_end(-1)
+	damaged.store_8(last ^ 1)
+	damaged.close()
+	select_row(a, "播放录像")
+	assert(a.page == "library" and "损坏" in a.notice)
+	select_row(a, "删除录像")
+	a.back()
+	assert(a.recordings.files.size() == 1)
+	select_row(a, "删除录像")
+	select_row(a, "确认删除")
+	assert(a.recordings.files.is_empty())
+	DirAccess.remove_absolute(a.recordings.folder)
+	DirAccess.remove_absolute(a.recordings.folder.get_base_dir())
 	for g in games:
-		DirAccess.remove_absolute(g.online.key_file)
 		g.free()
 	server.close()
-	print("WS LOBBY PASS" if websocket else "LOBBY PASS")
+	print("LOBBY PASS")
 	quit()

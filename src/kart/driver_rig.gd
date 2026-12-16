@@ -28,6 +28,8 @@ var r_hand_idx := -1
 var base_poses := {}
 var blink_timer := 2.4
 var blink_phase := 0.0
+var wind_phase := 0.0
+var flinch := 0.0
 var has_tree := false
 
 
@@ -101,7 +103,12 @@ func apply_materials(driver: int, paint: String, ghost: bool):
 					var entry: Array = specs[mat_name]
 					var tex: Texture2D = surf_mat.albedo_texture if surf_mat is BaseMaterial3D else null
 					var tint: Color = Color.WHITE if (tex != null and not entry[3]) else entry[0]
-					mesh_inst.set_surface_override_material(s, _make_mat(tint, entry[1], entry[2], tex))
+					var coat := _make_mat(tint, entry[1], entry[2], tex)
+					if mat_name.begins_with("Mat_Robe"):
+						coat.rim_enabled = true
+						coat.rim = 0.24
+						coat.rim_tint = 0.68
+					mesh_inst.set_surface_override_material(s, coat)
 		if ghost:
 			mesh_inst.transparency = 0.72
 			mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -214,6 +221,7 @@ func _aim_arm(upper: int, lower: int, hand: int, target_world: Vector3, side: fl
 
 
 func trigger_hit():
+	flinch = 0.28
 	if has_tree and anim_tree.tree_root.has_node("hit_shot"):
 		anim_tree.set("parameters/hit_shot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
@@ -237,24 +245,27 @@ func update_pose(steer: float, speed: float, slip: float, nitro: bool, dt: float
 		solve_grips(grip_l, grip_r)
 	if skeleton and (hair_bones.size() or ribbon_bones.size()):
 		var wind := clampf(speed / 50.0, 0.0, 1.0)
-		var t := Time.get_ticks_msec() * 0.006
+		wind_phase = fmod(wind_phase + dt * (4.0 + 4.5 * wind), TAU * 10)
+		var t := wind_phase
 		for k in hair_bones.size():
 			var idx := hair_bones[k]
 			var sway := Quaternion.from_euler(Vector3((-0.28 - 0.06 * sin(t + k)) * wind, 0.0, (0.24 * steer - 0.32 * slip) * wind))
 			skeleton.set_bone_pose_rotation(idx, base_poses[idx] * sway)
 		for k in ribbon_bones.size():
 			var idx := ribbon_bones[k]
-			var sway := Quaternion.from_euler(Vector3((-0.34 - 0.11 * sin(t * 1.3 + k)) * wind, 0.0, (0.30 * steer - 0.38 * slip) * wind))
+			var wave := sin(t * 1.4 - k * 0.68)
+			var sway := Quaternion.from_euler(Vector3((-0.34 - 0.11 * wave) * wind, wave * 0.08 * wind, (0.30 * steer - 0.38 * slip) * wind))
 			skeleton.set_bone_pose_rotation(idx, base_poses[idx] * sway)
 	if head_meshes.size() and dt > 0.0:
 		blink_timer -= dt
 		if blink_timer <= 0.0:
 			blink_phase = 0.18
 			blink_timer = randf_range(2.6, 4.4)
-		var blink_val := 0.0
+		flinch = maxf(0, flinch - dt)
+		var blink_val := maxf(flinch * 3.2, 0.18 if nitro else 0.0)
 		if blink_phase > 0.0:
 			blink_phase = maxf(0.0, blink_phase - dt)
-			blink_val = sin(PI * blink_phase / 0.18)
+			blink_val = maxf(blink_val, sin(PI * blink_phase / 0.18))
 		for mesh_inst in head_meshes:
 			var b_idx := mesh_inst.find_blend_shape_by_name("blink")
 			if b_idx >= 0:

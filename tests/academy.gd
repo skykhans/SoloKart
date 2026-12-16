@@ -20,6 +20,7 @@ func run():
 	var path := "res://.godot/school_%d.cfg" % OS.get_process_id()
 	game.profile.path = path
 	root.add_child(game)
+	preload("res://tests/auth_server.gd").setup(game)
 	game.set_physics_process(false)
 	for racing in [true, false]:
 		var song := Score.track(racing)
@@ -48,6 +49,57 @@ func run():
 	choose("退出本局")
 	choose("确认退赛")
 	assert(game.page == "practice")
+	game.cfg.auto = true
+	for goal in [game.Academy.Drill.DOUBLE, game.Academy.Drill.CHAIN, game.Academy.Drill.JUMP]:
+		choose("训练目标")
+		assert(game.drill == goal)
+		choose("进入训练场")
+		var car = game.race.drivers[0].car
+		assert(not car.automatic and game.cfg.auto)
+		await process_frame
+		if goal == game.Academy.Drill.JUMP:
+			assert(game.race.track.index == 2)
+			for i in 360:
+				if car.mini_window:
+					Input.action_press("gas")
+				else:
+					Input.action_release("gas")
+				game._physics_process(STEP)
+				if game.drill_hits:
+					break
+			Input.action_release("gas")
+			assert(game.drill_hits == 1 and car.spray == game.Motor.Spray.LAND)
+		else:
+			car.speed = 26
+			Input.action_press("right")
+			Input.action_press("drift")
+			for i in 31:
+				game._physics_process(STEP)
+			Input.action_release("right")
+			if goal == game.Academy.Drill.DOUBLE:
+				Input.action_press("left")
+				for i in 14:
+					game._physics_process(STEP)
+				Input.action_release("left")
+			Input.action_release("drift")
+			Input.action_press("gas")
+			game._physics_process(STEP)
+			Input.action_release("gas")
+			if goal == game.Academy.Drill.CHAIN:
+				Input.action_press("left")
+				Input.action_press("drift")
+			for i in 31:
+				game._physics_process(STEP)
+			Input.action_release("left")
+			Input.action_release("drift")
+			Input.action_press("gas")
+			game._physics_process(STEP)
+			Input.action_release("gas")
+			assert(game.drill_hits == 1)
+		game.back()
+		choose("退出本局")
+		choose("确认退赛")
+	game.cfg.auto = false
 	game.back()
 	choose("开始挑战")
 	game.countdown = 0

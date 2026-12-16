@@ -19,11 +19,33 @@ const EXAM := 7
 const CAREER := 10
 const LIMITS := [[60, 43, 33], [75, 55, 41], [68, 48, 37]]
 const GRADES := ["未达标", "铜牌", "银牌", "金牌"]
+enum Drill { FREE, DOUBLE, CHAIN, JUMP }
+const DRILLS := ["自由驾驶", "断位双喷", "连续漂移喷", "空喷接落地喷"]
 var index: int
 var route: int
 var stage := 0
 var grade := 0
 var feedback := ""
+
+
+static func coach(drill: int, m, controls) -> String:
+	if drill == Drill.JUMP:
+		if m.airborne:
+			return "松开再按油门，完成空喷" if m.mini_window else "等车轮触地，再松按油门"
+		return "立即松按油门，完成落地喷" if m.landing else "保持直线，加速驶上跳台"
+	if m.follow_up:
+		return "松开油门，准备第二喷" if m.follow_up > 0.31 else "现在按油门，完成双喷"
+	if m.mini_window:
+		return "松开再按油门，触发小喷"
+	if m.drift:
+		if m.drift_age < 0.23:
+			return "保持漂移，满 0.23 秒后出弯"
+		return "反打方向至车头回正" if drill == Drill.DOUBLE else "松开漂移键，准备小喷"
+	if m.mini and drill == Drill.CHAIN:
+		return "在喷射结束前再次按方向和漂移键"
+	if m.speed <= 13:
+		return "加速至 47 km/h 以上"
+	return "按方向和 %s 起漂" % controls.label(4)
 
 
 func _init(id: int):

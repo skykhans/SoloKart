@@ -29,6 +29,7 @@ func make_game():
 	game = Main.instantiate()
 	game.profile.path = test_path
 	root.add_child(game)
+	preload("res://tests/auth_server.gd").setup(game)
 	game.set_physics_process(false)
 
 

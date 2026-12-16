@@ -1,6 +1,5 @@
 ﻿param(
-    [string]$Godot = "Godot_v4.7.2-stable_win64_console.exe",
-    [ValidateSet('Windows','Web','All')][string]$Target = 'Windows'
+    [string]$Godot = "Godot_v4.7.2-stable_win64_console.exe"
 )
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -8,14 +7,10 @@ $version = & $Godot --version
 if ($version -notlike '4.7.2.stable*') { throw "Godot 4.7.2 required" }
 New-Item -ItemType Directory -Force -Path '.godot','dist' | Out-Null
 if (-not (Test-Path -LiteralPath 'dist/.gdignore')) { New-Item -ItemType File -Path 'dist/.gdignore' | Out-Null }
-function Initialize-KartTarget([string]$Folder, [string]$Template) {
-    New-Item -ItemType Directory -Force -Path "dist/$Folder" | Out-Null
-    if (-not (Test-Path -LiteralPath ".godot/$Template")) {
-        Copy-Item -LiteralPath "$env:APPDATA/Godot/export_templates/4.7.2.stable/$Template" -Destination ".godot/$Template"
-    }
+New-Item -ItemType Directory -Force -Path 'dist/windows' | Out-Null
+if (-not (Test-Path -LiteralPath '.godot/windows_release_x86_64.exe')) {
+    Copy-Item -LiteralPath "$env:APPDATA/Godot/export_templates/4.7.2.stable/windows_release_x86_64.exe" -Destination '.godot'
 }
-if ($Target -ne 'Web') { Initialize-KartTarget 'windows' 'windows_release_x86_64.exe' }
-if ($Target -ne 'Windows') { Initialize-KartTarget 'web' 'web_nothreads_release.zip' }
 function Invoke-KartCheck([string]$Name, [string[]]$Options, [string]$Marker) {
     $log = ".godot/$Name.log"
     & $Godot --headless --path . --log-file $log @Options
@@ -27,6 +22,8 @@ function Invoke-KartCheck([string]$Name, [string[]]$Options, [string]$Marker) {
 if ($LASTEXITCODE) { throw 'Brand artwork generation failed' }
 & $Godot --headless --import
 if ($LASTEXITCODE) { throw 'Asset import failed' }
+node tests/accounts.mjs $Godot
+if ($LASTEXITCODE) { throw 'Account integration failed' }
 Invoke-KartCheck 'controls' @('--script','tests/controls.gd','--quit-after','60') 'CONTROLS PASS'
 Invoke-KartCheck 'latency' @('--script','tests/latency.gd','--quit-after','60') 'LATENCY PASS'
 Invoke-KartCheck 'physics' @('--script','tests/physics.gd') 'PHYSICS PASS'
@@ -38,20 +35,11 @@ Invoke-KartCheck 'visual' @('--script','tests/visual.gd','--quit-after','30') 'V
 Invoke-KartCheck 'driver_rig' @('--script','tests/driver_rig.gd','--quit-after','30') 'DRIVER RIG PASS'
 Invoke-KartCheck 'online' @('--script','tests/online.gd','--quit-after','10') 'ONLINE PASS'
 Invoke-KartCheck 'lobby' @('--script','tests/lobby.gd','--quit-after','60') 'LOBBY PASS'
-Invoke-KartCheck 'lobby-ws' @('--script','tests/lobby.gd','--quit-after','60','--','--ws') 'WS LOBBY PASS'
 Invoke-KartCheck 'performance' @('--script','tests/performance.gd','--quit-after','60') 'PERFORMANCE PASS'
 Invoke-KartCheck 'grid' @('--script','tests/grid.gd') 'DNFs: 0'
 $tag = (Select-String -LiteralPath 'project.godot' -Pattern '^config/version="(.+)"').Matches[0].Groups[1].Value
+Compress-Archive -LiteralPath 'tools/accounts.mjs','docs/服务端部署.md' -DestinationPath "dist/SoloKart-$tag-accounts.zip" -Force
 Invoke-KartCheck 'license' @('--script','tools/licenses.gd') 'Godot Engine'
-if ($Target -ne 'Windows') {
-    Invoke-KartCheck 'export-web' @('--export-release','Web','dist/web/index.html') 'savepack'
-    Invoke-KartCheck 'dedicated-ws' @('--main-pack','dist/web/index.pck','--quit-after','12','--','--server','--ws') 'SOLOKART SERVER READY WS'
-    Copy-Item -LiteralPath 'assets/fonts/OFL.txt','.godot/licenses.txt' -Destination 'dist/web'
-    $webZip = "dist/SoloKart-$tag-web.zip"
-    Compress-Archive -Path 'dist/web/index.*','dist/web/licenses.txt','dist/web/OFL.txt' -DestinationPath $webZip -Force
-    Get-FileHash -LiteralPath $webZip -Algorithm SHA256
-}
-if ($Target -eq 'Web') { return }
 Copy-Item -LiteralPath '.godot/licenses.txt' -Destination 'dist/windows/第三方许可.txt'
 python tools/windows_icon.py
 if ($LASTEXITCODE) { throw 'Template branding failed' }

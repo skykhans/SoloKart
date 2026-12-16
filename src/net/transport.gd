@@ -1,10 +1,9 @@
 extends RefCounted
 const PORT := 29472
-const WS_PORT := 29473
-const PROTOCOL := "SK13-1"
+const PROTOCOL := "SK16-3"
 const RANKED := 4
 const MATCH_SIZE := [2, 2, 4, 4, 2]
-var peer: MultiplayerPeer
+var peer: ENetMultiplayerPeer
 var crypto := Crypto.new()
 
 
@@ -12,7 +11,8 @@ static func simulation_digest() -> PackedByteArray:
 	const Tracks = preload("res://src/track/circuit.gd")
 	const Kart = preload("res://src/kart/motor.gd")
 	var spec = Kart.MODELS[0]
-	var values := [Tracks.ROUTES, Tracks.WIDTH, Tracks.SHORTCUTS, Kart.DEFAULTS, spec.acceleration, spec.steering]
+	var values := [Tracks.ROUTES, Tracks.WIDTH, Tracks.SHORTCUTS, Kart.DEFAULTS,
+		spec.acceleration, spec.steering, spec.response, spec.drift_turn]
 	for terrain in Tracks.PROFILES:
 		values.append([terrain.hills, terrain.crest, terrain.incline, terrain.ramp_length, terrain.pads])
 	var digest := HashingContext.new()
@@ -23,10 +23,9 @@ static func simulation_digest() -> PackedByteArray:
 
 func send(to: int, data: Array, fast := false):
 	peer.set_target_peer(to)
-	if peer is ENetMultiplayerPeer:
-		peer.transfer_mode = (
-			MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED if fast else MultiplayerPeer.TRANSFER_MODE_RELIABLE
-		)
+	peer.transfer_mode = (
+		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED if fast else MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	)
 	peer.put_packet(var_to_bytes(data))
 
 

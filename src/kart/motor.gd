@@ -29,12 +29,15 @@ enum Spray { NORMAL, CUT, DOUBLE, AIR, LAND, CHAIN }
 const SPRAY_NAMES := ["小喷", "断位喷", "双喷", "空喷", "落地喷", "连喷"]
 var spray := Spray.NORMAL
 var follow_up := 0.0
+var pedal_buffer := 0.0
 var cut := false
 var chained := false
 var sprayed := false
 var mini := 0.0
 var nitro := 0.0
 var wall := 0.0
+var bump := 0.0
+var bump_angle := 0.0
 var distance := 0.0
 var altitude := 0.0
 var vertical_speed := 0.0
@@ -59,12 +62,14 @@ func recover(track):
 	speed = 0
 	steer = 0
 	wall = 0
+	bump = 0
 	cancel_slide()
 
 
 func clear_windows():
 	mini_window = 0
 	follow_up = 0
+	pedal_buffer = 0
 	cut = false
 	chained = false
 
@@ -90,10 +95,12 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 	landing = maxf(0, landing - dt)
 	pad = maxf(0, pad - dt)
 	wall = maxf(0, wall - dt)
+	bump = maxf(0, bump - dt)
 	mini_window = maxf(0, mini_window - dt)
 	mini = maxf(0, mini - dt)
 	nitro = maxf(0, nitro - dt)
-	steer = move_toward(steer, turn, dt * (10 if turn else 15))
+	var response := 15.0 if not turn or turn * steer < 0 else lerpf(12, 8, smoothstep(20, 60, speed))
+	steer = move_toward(steer, turn, dt * response * spec.response)
 	if boost and not nitro_last and tanks > 0 and nitro == 0 and speed >= 0:
 		tanks -= 1
 		nitro = 2.45
@@ -122,7 +129,14 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 				mini_window = 0.62
 				cut = counter_time * tune[3] >= 0.105
 			drift = 0
-	if gas and not brake and (automatic or not throttle_last):
+	# A fresh press just before the window opens counts only while the pedal stays down.
+	if brake or not gas or automatic:
+		pedal_buffer = 0
+	elif not throttle_last:
+		pedal_buffer = 0.075 if drift or follow_up or (airborne and vertical_speed < 0) else 0.0
+	else:
+		pedal_buffer = maxf(0, pedal_buffer - dt)
+	if gas and not brake and (automatic or not throttle_last or pedal_buffer > 0):
 		if mini_window > 0:
 			sprayed = true
 			if airborne:
@@ -142,28 +156,33 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 			spray = Spray.DOUBLE
 			mini = 0.62
 			follow_up = 0
+		if sprayed:
+			pedal_buffer = 0
 	throttle_last = gas
 	nitro_last = boost
 	# Travel heading controls the racing line. The chassis yaws into the slide.
 	if drift:
-		var grip := 1.0 if turn * drift > 0.3 else (0.65 if turn == 0 else 0.18)
+		var input := steer * drift
+		var grip := 0.65 + input * (0.35 if input >= 0 else 0.47)
 		travel += (
 			dt
 			* drift
 			* grip
 			* (0.75 + 0.25 * absf(slip) / 0.59)
 			* tune[1]
+			* spec.drift_turn
 			* clampf(66.0 / maxf(speed, 27), 1.38, 2.22)
 		)
-		slip = move_toward(slip, drift * 0.59 * tune[2] * grip, dt * 3.8)
+		slip = move_toward(slip, drift * 0.59 * tune[2] * grip, dt * 3.8 * spec.response)
 		if tanks < 2:
 			charge += dt * minf(1.0, absf(slip) * 2.2) * minf(speed / 35, 1.0) * 0.95 * tune[4]
 			if charge >= 1:
 				tanks += 1
 				charge = 0 if tanks == 2 else charge - 1
 	else:
-		slip = move_toward(slip, 0, dt * 3.25 * tune[3])
+		slip = move_toward(slip, 0, dt * 3.25 * tune[3] * spec.response)
 		var rate := (0.32 if airborne else 1.0) * lerpf(1.72, 0.91, clampf(absf(speed) / 47, 0, 1))
+		rate *= 1.0 - 0.45 * smoothstep(0, 0.55, absf(slip))
 		travel += dt * rate * spec.steering * steer * clampf(speed / 10, -1, 1) * tune[0]
 	var top := 63.0 if nitro else (54.0 if mini or pad else 45.0)
 	var acceleration := 39.0 if nitro or mini or pad else lerpf(19, 5, clampf(speed / 45, 0, 1))
@@ -208,12 +227,13 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 		if normal.dot(forward()) * speed > 0:
 			var hit := absf(normal.dot(forward()))
 			if wall == 0:
-				speed *= 0.95 - 0.68 * hit
+				speed *= 0.98 - 0.71 * pow(hit, 1.35)
 				wall = 0.18
 			var along: Vector2 = track.tangent(distance)
 			if along.dot(forward()) < 0:
 				along = -along
-			travel = Vector2.UP.angle_to(along - normal * signf(speed) * 0.13)
+			travel = Vector2.UP.angle_to(along - normal * signf(speed) * (0.04 + 0.12 * hit))
+			steer *= 0.25
 			cancel_slide()
 
 	update_ground(track, previous, dt)

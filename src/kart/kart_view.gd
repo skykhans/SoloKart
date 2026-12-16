@@ -16,10 +16,14 @@ var fire := Node3D.new()
 var wheels: Array[Node3D] = []
 var hubs: Array[Node3D] = []
 var smoke := []
+var embers := []
 var shield: MeshInstance3D
 var spin := 0.0
 var compression := 0.0
-var previous_hit := false
+var last_speed := 0.0
+enum Impact { NONE, WALL, KART, SLOW, UNSTABLE, LAND }
+var previous_hit := Impact.NONE
+var low_quality := false
 var last_steer := 99.0
 var last_landing := -1.0
 var name_tag: Label3D
@@ -38,6 +42,8 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 		material(tint).roughness = 0.24
 	for tint in [paint, ICE, "66b29b", "91d7bc", "48c3ad"]:
 		material(tint).roughness = 0.25
+	for tint in [RUBBER, "212738"]:
+		material(tint).roughness = 0.91
 	add_child(chassis)
 	chassis.add_child(fire)
 	fire.position.z = 1.61
@@ -53,20 +59,24 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 		for axle in [-1, 1]:
 			build_wheel(side, axle, model)
 		if not ghost:
-			smoke.append(particles(Vector3(side * 0.92, 0.15, 1.04), false))
+			var tire := Vector3(side * 0.92, 0.15, 1.04)
+			smoke.append(particles(tire, false))
+			var streak := particles(tire, true)
+			streak.one_shot = false
+			streak.explosiveness = 0
+			streak.amount = 10
+			streak.lifetime = 0.19
+			streak.material_override = material("ffba42")
+			embers.append(streak)
 	combine(yoke, "steering", [], finish)
-	combine(fire, "boost", [], finish)
 	for i in wheels.size():
 		combine(wheels[i], "tire_%d_%d" % [model, i / 2], [], finish)
 	if not ghost:
 		sparks = particles(Vector3.ZERO, true)
 	if label:
 		if not tag_font:
-			if OS.has_feature("web"):
-				tag_font = load("res://assets/fonts/NotoSansSC.otf")
-			else:
-				tag_font = SystemFont.new()
-				tag_font.font_names = ["Microsoft YaHei UI"]
+			tag_font = SystemFont.new()
+			tag_font.font_names = ["Microsoft YaHei UI"]
 		name_tag = Label3D.new()
 		name_tag.text = label
 		name_tag.font = tag_font
@@ -76,7 +86,10 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 		name_tag.position.y = 2.65
 		name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		add_child(name_tag)
+	var jets: MeshInstance3D = combine(fire, "boost")
+	jets.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	casters = find_children("*", "MeshInstance3D", true, false)
+	casters.erase(jets)
 	if ghost:
 		for node in casters:
 			node.transparency = 0.72
@@ -291,18 +304,10 @@ func build_shell(model: int, paint: String):
 		)
 		if not assemblies.has("boost"):
 			part(
-				Vector3(0.55 * side, 0.4, 0.91),
-				Vector3(0.33, 1.8, 0.33),
-				"48c3ad",
-				"cone",
-				Vector3(PI / 2, 0, 0),
-				fire
-			)
-			part(
-				Vector3(0.55 * side, 0.4, 0.48),
-				Vector3(0.36, 0.95, 0.36),
+				Vector3(0.55 * side, 0.4, 1.0),
+				Vector3(0.36, 2.0, 0.36),
 				ICE,
-				"cone",
+				"jet",
 				Vector3(PI / 2, 0, 0),
 				fire
 			)
@@ -469,6 +474,13 @@ func build_wheel(side: int, axle: int, model: int):
 
 
 func make_shape(kind: String) -> PrimitiveMesh:
+	if kind == "jet":
+		var jet := CylinderMesh.new()
+		jet.height = 1
+		jet.top_radius = 0.01
+		jet.radial_segments = 12
+		jet.rings = 20
+		return jet
 	if kind == "jewel":
 		var gem := SphereMesh.new()
 		gem.radial_segments = 10
@@ -514,13 +526,26 @@ static var particle_fx := {}
 static var particle_mesh := {}
 
 
+static var flames := {}
+
+
+func set_flame(style: int):
+	if not flames.has(style):
+		var coat := ShaderMaterial.new()
+		coat.shader = preload("res://src/visual/flame.gdshader")
+		coat.set_shader_parameter("style", style)
+		coat.set_shader_parameter("tint", Color(["25e9de", "ff8a1a", "bc63ff"][style]))
+		flames[style] = coat
+	fire.get_child(0).material_override = flames[style]
+
+
 func particles(origin: Vector3, impact: bool) -> GPUParticles3D:
 	var puff := GPUParticles3D.new()
 	if not particle_fx.has(impact):
 		var fx := ParticleProcessMaterial.new()
 		fx.gravity = Vector3(0, -9 if impact else 1.6, 0)
-		fx.scale_min = 0.05 if impact else 0.12
-		fx.scale_max = 0.12 if impact else 0.46
+		fx.scale_min = 0.05 if impact else 0.38
+		fx.scale_max = 0.12 if impact else 0.82
 		fx.direction = Vector3.UP
 		fx.spread = 68
 		fx.initial_velocity_min = 3 if impact else 0.25
@@ -531,17 +556,28 @@ func particles(origin: Vector3, impact: bool) -> GPUParticles3D:
 		curve.curve.add_point(Vector2(1, 0))
 		fx.scale_curve = curve
 		particle_fx[impact] = fx
-		var mesh := make_shape("box" if impact else "ball")
-		mesh.material = material(GOLD if impact else "c4e7dc")
-		if not impact:
-			mesh.radial_segments = 7
-			mesh.rings = 3
+		var mesh := make_shape("box") if impact else QuadMesh.new()
+		if impact:
+			mesh.material = material(GOLD)
+		else:
+			var haze := StandardMaterial3D.new()
+			haze.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			haze.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+			haze.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			var cloud := GradientTexture2D.new()
+			cloud.fill = GradientTexture2D.FILL_RADIAL
+			cloud.fill_from = Vector2(0.5, 0.5)
+			cloud.fill_to = Vector2(1, 0.5)
+			cloud.gradient = Gradient.new()
+			cloud.gradient.colors = PackedColorArray([Color("e3f3ff9a"), Color("c2def200")])
+			haze.albedo_texture = cloud
+			mesh.material = haze
 		particle_mesh[impact] = mesh
 	puff.process_material = particle_fx[impact]
 	puff.draw_pass_1 = particle_mesh[impact]
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	puff.amount = 14 if impact else 22
-	puff.lifetime = 0.34
+	puff.amount = 20 if impact else 28
+	puff.lifetime = 0.34 if impact else 0.45
 	puff.position = origin
 	puff.emitting = false
 	puff.one_shot = impact
@@ -550,23 +586,55 @@ func particles(origin: Vector3, impact: bool) -> GPUParticles3D:
 	return puff
 
 
-func drive(m, dt: float, active: bool, side: float):
+func tire_fx(sliding: bool, charged: bool, active: bool):
+	for i in smoke.size():
+		smoke[i].emitting = sliding and not low_quality
+		embers[i].emitting = sliding and charged and not low_quality
+		smoke[i].speed_scale = 1 if active else 0
+		embers[i].speed_scale = 1 if active else 0
+
+
+func drive(m, dt: float, active: bool, side: float, slow := false, unstable := false):
 	if contact:
 		contact.visible = not m.airborne
-	var speed_fx: bool = active and (m.nitro > 0 or m.mini > 0 or m.pad > 0)
-	fire.visible = speed_fx
-	for puff in smoke:
-		puff.emitting = active and m.drift != 0 and not m.airborne
-		puff.speed_scale = 1 if active else 0
+	fire.visible = active and (m.nitro > 0 or m.mini > 0 or m.pad > 0)
+	tire_fx(active and m.drift != 0 and not m.airborne, m.drift_age >= 0.23, active)
 	sparks.speed_scale = 1 if active else 0
 	if not active:
 		return
-	if m.wall > 0 and not previous_hit:
-		sparks.position = Vector3(signf(side) * 1.1, 0.48, 0)
+	var hit := Impact.NONE
+	if unstable:
+		hit = Impact.UNSTABLE
+	elif slow:
+		hit = Impact.SLOW
+	elif m.bump > 0:
+		hit = Impact.KART
+	elif m.wall > 0:
+		hit = Impact.WALL
+	elif m.landing > 0 and not low_quality:
+		hit = Impact.LAND
+	if hit != Impact.NONE and hit != previous_hit:
+		match hit:
+			Impact.KART:
+				sparks.position = Vector3(sin(m.bump_angle) * 1.1, 0.54, -cos(m.bump_angle) * 1.55)
+				sparks.material_override = material("ff8543")
+			Impact.WALL:
+				sparks.position = Vector3(signf(side) * 1.1, 0.48, 0)
+				sparks.material_override = material(GOLD)
+			Impact.LAND:
+				sparks.position = Vector3(0, 0.12, 1.1)
+				sparks.material_override = material("caeee5")
+			Impact.SLOW, Impact.UNSTABLE:
+				sparks.position = Vector3.UP * (1.6 if unstable else 0.6)
+				sparks.material_override = material("dc81ff" if unstable else "6deaff")
+		sparks.draw_pass_1 = mesh_for("ball" if hit == Impact.SLOW else "box")
 		sparks.restart()
-		rig.trigger_hit()
-	previous_hit = m.wall > 0
+		if hit != Impact.LAND:
+			rig.trigger_hit()
+	previous_hit = hit
 	pose(m.steer, m.speed, m.slip, m.landing, m.nitro > 0, dt)
+	if m.mini and m.spray in [m.Spray.DOUBLE, m.Spray.CHAIN, m.Spray.LAND]:
+		fire.scale.z += 0.42 * smoothstep(0.0, 0.5, m.mini)
 
 
 func pose(steer: float, speed: float, slip: float, landing: float, nitro: bool, dt: float):
@@ -582,7 +650,11 @@ func pose(steer: float, speed: float, slip: float, landing: float, nitro: bool, 
 		last_landing = landing
 		compression = sin(PI * landing / 0.22) * 0.12
 		chassis.position.y = -compression
-	chassis.rotation.z = steer * 0.055 * speed / 45
+	var acceleration := clampf((speed - last_speed) / dt, -35, 35) if dt > 0 else 0.0
+	last_speed = speed
+	var settle := 1.0 - exp(-dt * 13.0) if dt > 0 else 1.0
+	chassis.rotation.x = lerpf(chassis.rotation.x, acceleration * 0.0014, settle)
+	chassis.rotation.z = lerpf(chassis.rotation.z, (steer * 0.045 + slip * 0.064) * speed / 45, settle)
 	var gl := grip_left.global_position if is_inside_tree() else Vector3.ZERO
 	var gr := grip_right.global_position if is_inside_tree() else Vector3.ZERO
 	rig.update_pose(steer, speed, slip, nitro, dt, gl, gr)
