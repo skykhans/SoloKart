@@ -7,12 +7,14 @@ const FIELDS := [
 	"speed",
 	"distance",
 	"steer",
+	"brake_load",
 	"drift",
 	"drift_age",
 	"charge",
 	"tanks",
 	"mini_window",
 	"spray",
+	"perfect",
 	"automatic",
 	"follow_up",
 	"pedal_buffer",
@@ -111,14 +113,17 @@ func tick(dt: float):
 		loading = 0.0
 		return
 	frame += 1
-	if countdown > 0:
-		countdown = maxf(0, countdown - dt)
-		return
 	for c in inputs:
 		c.age += dt
 		if c.age > 0.35:
 			c.flags = 0
 			c.turn = 0.0
+	if countdown > 0:
+		for i in inputs.size():
+			var flags: int = inputs[i].flags
+			race.drivers[i].car.stage_start(countdown, dt, bool(flags & 1), bool(flags & 2))
+		countdown = maxf(0, countdown - dt)
+		return
 	race.tick(dt, 0, false, false, false, false, false, inputs)
 
 

@@ -1,6 +1,6 @@
 # SoloKart
 
-Godot 4.7.2 · GDScript · Windows x64 网络客户端 · 1.6.0-rc2
+Godot 4.7.2 · GDScript · Windows x64 网络客户端 · 1.6.0-rc3
 
 运行 `dist/windows/SoloKart.exe`，注册或登录后进入游戏。单人和联机模式都需要账号。玩家只需下载 `-win64.zip`，自建服务器还需要 `-accounts.zip`。详见[游玩说明](docs/游玩说明.txt)和[服务端部署](docs/服务端部署.md)。
 
@@ -38,13 +38,13 @@ node ./tools/accounts.mjs
 
 ## 局域网
 
-先部署账号服务，确保对局服务能读取同一 `SOLOKART_ACCOUNTS` 目录。在服务器电脑的发行目录执行 `./SoloKart.exe --headless -- --server --bind=192.168.1.20`，将示例 IP 换成服务器的局域网地址。省略 `--bind` 仅监听本机。客户端在联机大厅输入同一地址。使用 UDP 29472，协议 SK16-3，适用于受信任的局域网。服务端与玩家端共用发行程序，服务端只启动网络与模拟。详细玩法、停止方法和档案位置见游玩说明。
+先部署账号服务，确保对局服务能读取同一 `SOLOKART_ACCOUNTS` 目录。在服务器电脑的发行目录执行 `./SoloKart.exe --headless -- --server --bind=192.168.1.20`，将示例 IP 换成服务器的局域网地址。省略 `--bind` 仅监听本机。客户端在联机大厅输入同一地址。使用 UDP 29472，协议 SK16-4，适用于受信任的局域网。服务端与玩家端共用发行程序，服务端只启动网络与模拟。详细玩法、停止方法和档案位置见游玩说明。
 
 服务端按 120 Hz 模拟，客户端每秒发送 60 次输入，服务器每秒发送 20 次状态。比赛由服务端裁定。回环测试覆盖 2、4、8 人，八车跑完一圈时按固定间隔跳过部分输入。实际跨机延迟、外网安全、长期并发容量还未验收。
 
 ## 本地构建
 
-用 Godot 4.7.2 打开根目录的 `project.godot`。主场景为 `src/app/main.tscn`。物理频率为 120 Hz。默认车型“疾风”延续原型的操控参数。
+用 Godot 4.7.2 打开根目录的 `project.godot`。主场景为 `src/app/main.tscn`。物理频率为 120 Hz。联机统一使用“疾风”的标准驾驶参数。
 
 安装 Godot 4.7.2 Windows x64 导出模板、Node.js 20+ 和 Python 3。在项目根目录用 PowerShell 7 运行以下命令，`-Godot` 可指定控制台编辑器绝对路径。
 

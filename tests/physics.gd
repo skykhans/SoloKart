@@ -3,6 +3,7 @@ const Circuit = preload("res://src/track/circuit.gd")
 const Motor = preload("res://src/kart/motor.gd")
 const Session = preload("res://src/race/session.gd")
 const Room = preload("res://src/net/room.gd")
+const Client = preload("res://src/net/client.gd")
 const DT := 1.0 / 120
 var failed := false
 
@@ -13,8 +14,98 @@ func verify(ok: bool, label: String):
 		push_error(label)
 
 
+func rolling(track, speed := 35.0) -> Motor:
+	var car := Motor.new()
+	car.recover(track)
+	car.speed = speed
+	return car
+
+
+func handling(track):
+	var slow := rolling(track, 20)
+	var fast := rolling(track, 60)
+	for i in 4:
+		slow.tick(DT, track, 1, true, false, false, false)
+		fast.tick(DT, track, 1, true, false, false, false)
+	verify(fast.steer < slow.steer and fast.travel < slow.travel, "stable high speed correction")
+	for i in 14:
+		fast.tick(DT, track, 1, true, false, false, false)
+	verify(fast.steer == 1, "full steering authority")
+	for i in 8:
+		fast.tick(DT, track, -1, true, false, false, false)
+	verify(fast.steer < 0, "switchback response")
+	for i in 8:
+		fast.tick(DT, track, 0, true, false, false, false)
+	verify(fast.steer == 0, "steering centers without overshoot")
+
+	var tap := rolling(track)
+	for i in 10:
+		tap.tick(DT, track, 1, true, false, true, false)
+	tap.tick(DT, track, 0, true, false, false, false)
+	verify(not tap.drift and not tap.mini_window and tap.charge > 0, "tap drift earns only charge")
+	var charge := tap.charge
+	for i in 15:
+		tap.tick(DT, track, -1, true, false, true, false)
+	verify(tap.slip < 0 and tap.charge > charge, "opposite slide keeps charge")
+
+	var tight := rolling(track)
+	var wide := rolling(track)
+	var drag := rolling(track)
+	for i in 38:
+		tight.tick(DT, track, 1, false, true, true, false)
+		wide.tick(DT, track, 1, true, false, true, false)
+		drag.tick(DT, track, 1 if i < 10 else 0, true, false, true, false)
+	verify(tight.travel > wide.travel and tight.speed < wide.speed, "brake drift shortens radius")
+	verify(drag.drift_quality() > 0.9 and drag.speed > wide.speed and drag.charge > wide.charge, "optimal slide")
+	drag.tick(DT, track, 0, true, false, false, false)
+	drag.tick(DT, track, 1, true, false, true, false)
+	verify(drag.drift_age > 0.3 and not drag.mini_window, "continue slide before straightening")
+	for i in 15:
+		tight.tick(DT, track, 0, true, false, false, false)
+	verify(tight.brake_load == 0 and tight.slip == 0, "release brake and recover grip")
+
+	for graze in [true, false]:
+		var car := rolling(track)
+		car.pos = track.sample_at(0, track.WIDTH - 1.17)
+		car.travel += 0.07 if graze else 0.85
+		car.tanks = 1
+		car.tick(DT, track, 1, true, false, true, true)
+		verify(car.wall > 0 and (car.nitro > 0) == graze and (car.drift != 0) == graze, "wall impact angle")
+
+
+func boost_timing(track):
+	for frames in [55, 30, 12]:
+		var car := Motor.new()
+		for i in range(frames, 0, -1):
+			car.stage_start(i * DT, DT, true, false)
+		verify(car.mini == (0.78 if frames == 12 else (0.65 if frames == 30 else 0.0)), "launch timing")
+	var aborted := Motor.new()
+	aborted.stage_start(0.1, DT, true, false)
+	aborted.stage_start(DT, DT, true, true)
+	verify(not aborted.mini, "brake cancels launch")
+	for first in [true, false]:
+		var car := rolling(track, 48)
+		car.tanks = 2
+		car.follow_up = 0.3
+		car.tick(DT, track, 0, not first, false, false, first)
+		car.tick(DT, track, 0, true, false, false, true)
+		verify(car.double_boost() and car.perfect and car.tanks == 1, "nitro double both orders")
+		for i in 65:
+			car.tick(DT, track, 0, true, false, false, true)
+		verify(car.speed > 63 and car.speed <= 66, "bounded combination speed")
+		for i in 16:
+			car.tick(DT, track, 0, true, false, false, true)
+		verify(not car.double_boost() and car.nitro > 0 and car.speed < 66, "combo fades to nitro")
+	var late := rolling(track)
+	late.mini_window = 0.4
+	late.tick(DT, track, 0, true, false, false, false)
+	verify(late.sprayed and not late.perfect, "late release still earns normal spray")
+
+
 func _initialize():
 	var flat := Circuit.new(0)
+	handling(flat)
+	boost_timing(flat)
 	var angles := []
 	for model in [1, 0, 2]:
 		var car := Motor.new()
@@ -87,10 +178,24 @@ func _initialize():
 	pilot.spray = Motor.Spray.CUT
 	pilot.follow_up = 0.25
 	pilot.pedal_buffer = 0.05
+	pilot.brake_load = 0.75
+	pilot.perfect = true
+	pilot.tanks = 1
 	Room.apply(remote, room.snapshot())
 	var mirror := remote.drivers[0].car
 	verify(mirror.automatic and mirror.spray == Motor.Spray.CUT and mirror.follow_up == 0.25, "spray sync")
 	verify(is_equal_approx(mirror.pedal_buffer, 0.05), "pedal buffer sync")
+	verify(mirror.brake_load == 0.75 and mirror.perfect, "brake and perfect spray sync")
+	var client := Client.new()
+	client.race = remote
+	client.pending_inputs = [[2, 0.25, 0], [3, 0.25, 9], [4, -0.5, 1]]
+	for sample in client.pending_inputs:
+		room.control("pilot", sample[0], sample[1], sample[2])
+		room.tick(DT)
+		room.tick(DT)
+	client.predict(1)
+	verify(mirror.double_boost() and pilot.double_boost() and pilot.perfect == mirror.perfect, "predicted double boost")
+	verify(mirror.pos.distance_to(pilot.pos) < 0.001 and is_equal_approx(mirror.speed, pilot.speed), "predicted handling")
 	var rival := room.race.drivers[1].car
 	rival.pos = pilot.pos + pilot.forward() * 1.9
 	rival.altitude = pilot.altitude

@@ -34,7 +34,7 @@ static func coach(drill: int, m, controls) -> String:
 			return "松开再按油门，完成空喷" if m.mini_window else "等车轮触地，再松按油门"
 		return "立即松按油门，完成落地喷" if m.landing else "保持直线，加速驶上跳台"
 	if m.follow_up:
-		return "松开油门，准备第二喷" if m.follow_up > 0.31 else "现在按油门，完成双喷"
+		return "松开油门，准备第二喷" if m.follow_up > m.DOUBLE_WINDOW else "现在按油门，完成双喷"
 	if m.mini_window:
 		return "松开再按油门，触发小喷"
 	if m.drift:

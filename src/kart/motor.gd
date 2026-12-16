@@ -1,5 +1,6 @@
 extends RefCounted
 
+const PHYSICS_VERSION := "physics5"
 const MODELS := [
 	preload("res://src/kart/gale.tres"),
 	preload("res://src/kart/blaze.tres"),
@@ -18,6 +19,7 @@ var pos := Vector2.ZERO
 var travel := 0.0
 var slip := 0.0
 var steer := 0.0
+var brake_load := 0.0
 var speed := 0.0
 var drift := 0
 var drift_age := 0.0
@@ -25,9 +27,14 @@ var counter_time := 0.0
 var charge := 0.0
 var tanks := 0
 var mini_window := 0.0
-enum Spray { NORMAL, CUT, DOUBLE, AIR, LAND, CHAIN }
-const SPRAY_NAMES := ["小喷", "断位喷", "双喷", "空喷", "落地喷", "连喷"]
+enum Spray { NORMAL, CUT, DOUBLE, AIR, LAND, CHAIN, START, PERFECT_START }
+const SPRAY_NAMES := ["小喷", "断位喷", "双喷", "空喷", "落地喷", "连喷", "起步加速", "完美起步"]
+const NITRO_TIME := 2.45
+const DRIFT_WINDOW := 0.62
+const DOUBLE_WINDOW := 0.31
+const PERFECT_TIME := 0.09
 var spray := Spray.NORMAL
+var perfect := false
 var follow_up := 0.0
 var pedal_buffer := 0.0
 var cut := false
@@ -61,6 +68,7 @@ func recover(track):
 	travel = Vector2.UP.angle_to(track.tangent(distance))
 	speed = 0
 	steer = 0
+	brake_load = 0
 	wall = 0
 	bump = 0
 	cancel_slide()
@@ -76,6 +84,7 @@ func clear_windows():
 
 func cancel_slide():
 	sprayed = false
+	perfect = false
 	spray = Spray.NORMAL
 	drift = 0
 	slip = 0
@@ -89,6 +98,16 @@ func forward() -> Vector2:
 	return Vector2.UP.rotated(travel)
 
 
+func stage_start(remaining: float, dt: float, pedal: bool, brake: bool):
+	if not pedal or brake:
+		spray = Spray.NORMAL
+	elif not throttle_last and remaining <= 0.32:
+		spray = Spray.PERFECT_START if remaining <= 0.14 else Spray.START
+	throttle_last = pedal
+	if remaining <= dt and spray in [Spray.START, Spray.PERFECT_START]:
+		mini = 0.78 if spray == Spray.PERFECT_START else 0.65
+
+
 func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, boost: bool):
 	sprayed = false
 	follow_up = maxf(0, follow_up - dt)
@@ -98,37 +117,86 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 	bump = maxf(0, bump - dt)
 	mini_window = maxf(0, mini_window - dt)
 	mini = maxf(0, mini - dt)
+	if not mini:
+		perfect = false
 	nitro = maxf(0, nitro - dt)
-	var response := 15.0 if not turn or turn * steer < 0 else lerpf(12, 8, smoothstep(20, 60, speed))
+	update_steering(dt, turn, brake, shift)
+	update_boost(dt, gas, brake, boost)
+	update_speed(dt, gas, brake)
+	move(dt, track)
+
+
+func update_steering(dt: float, turn: float, brake: bool, shift: bool):
+	var fast := smoothstep(22, 63, speed)
+	var response := lerpf(9.5, 6.0, fast) + 5.0 * smoothstep(0, 0.6, absf(steer))
+	if turn * steer < 0:
+		response = 19.0
+	elif absf(turn) < absf(steer):
+		response = 15.0
 	steer = move_toward(steer, turn, dt * response * spec.response)
-	if boost and not nitro_last and tanks > 0 and nitro == 0 and speed >= 0:
-		tanks -= 1
-		nitro = 2.45
+	# A short tap loads the front tires before full braking takes effect.
+	brake_load = move_toward(brake_load, 1.0 if brake and not airborne else 0.0, dt * (5 if brake else 9))
 	if not shift:
 		shift_used = false
-	if (
-		not airborne
-		and drift == 0
-		and shift
-		and not shift_used
-		and absf(turn) > 0.45
-		and speed > 13
-		and wall == 0
-	):
+	if not airborne and not drift and shift and not shift_used and absf(turn) > 0.45 and speed > 13 and not wall:
 		shift_used = true
 		drift = int(signf(turn))
-		drift_age = 0
+		# Re-enter the same slide before the rear tires straighten, spending the unused spray.
+		if not mini_window or landing or slip * drift < 0.1:
+			drift_age = 0
 		counter_time = 0
 		clear_windows()
 		chained = mini > 0 and spray in [Spray.NORMAL, Spray.CUT, Spray.DOUBLE, Spray.CHAIN]
 	if drift:
 		drift_age += dt
-		counter_time = counter_time + dt if turn * drift < -0.4 else 0.0
-		if speed < 10 or counter_time * tune[3] >= 0.105 or (not shift and drift_age >= 0.24):
+		var opposite := -turn * drift
+		counter_time = counter_time + dt * opposite if opposite > 0.4 else 0.0
+		var straightened: bool = counter_time * tune[3] >= 0.105
+		var tap := drift_age < 0.14
+		if speed < 10 or straightened or (not shift and (tap or drift_age >= 0.23)):
 			if speed > 12 and drift_age >= 0.23:
-				mini_window = 0.62
-				cut = counter_time * tune[3] >= 0.105
+				mini_window = DRIFT_WINDOW
+				cut = straightened
 			drift = 0
+
+	var contact := 0.32 if airborne else 1.0 - 0.28 * smoothstep(0, 0.22, landing)
+	if drift:
+		var input := steer * drift
+		var grip := 0.65 + input * (0.35 if input >= 0 else 0.47)
+		var flick := brake_load * maxf(0, input)
+		var target: float = drift * (0.59 + 0.13 * flick) * tune[2] * grip
+		var reversing := slip * drift < 0
+		var response_rate := 5.6 if reversing else 3.8 + flick
+		slip = move_toward(slip, target, dt * response_rate * spec.response)
+		var yaw := (0.75 + 0.25 * absf(slip) / 0.59) * (1.0 + 0.22 * flick)
+		var rate := clampf(66.0 / maxf(speed, 27), 1.38, 2.22)
+		travel += dt * drift * grip * yaw * tune[1] * spec.drift_turn * rate * contact
+		if tanks < 2 and not wall:
+			var efficiency := clampf(slip * drift * 2.2, 0, 1) + 0.25 * drift_quality()
+			charge += dt * efficiency * minf(speed / 35, 1.0) * 0.95 * tune[4]
+			if charge >= 1:
+				tanks += 1
+				charge = 0 if tanks == 2 else charge - 1
+	else:
+		var recovery := 5.2 if cut or turn * slip < 0 else 3.25
+		if not brake:
+			recovery += 4.0 * smoothstep(0, 0.25, brake_load)
+		slip = move_toward(slip, 0, dt * recovery * tune[3] * spec.response)
+		var rate := lerpf(1.72, 0.91, clampf(absf(speed) / 47, 0, 1))
+		rate *= 1.0 - 0.45 * smoothstep(0, 0.55, absf(slip))
+		rate *= contact * (1.0 + 0.14 * brake_load - 0.1 * fast * (1.0 - absf(steer)))
+		travel += dt * rate * spec.steering * steer * clampf(speed / 10, -1, 1) * tune[0]
+
+
+func drift_quality() -> float:
+	# Holding a moderate slip angle conserves momentum through a long corner.
+	return smoothstep(0.12, 0.24, drift_age) * (1.0 - smoothstep(0.04, 0.16, absf(slip * drift - 0.4)))
+
+
+func update_boost(dt: float, gas: bool, brake: bool, boost: bool):
+	if boost and not nitro_last and tanks > 0 and nitro == 0 and speed >= 0:
+		tanks -= 1
+		nitro = NITRO_TIME
 	# A fresh press just before the window opens counts only while the pedal stays down.
 	if brake or not gas or automatic:
 		pedal_buffer = 0
@@ -139,6 +207,7 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 	if gas and not brake and (automatic or not throttle_last or pedal_buffer > 0):
 		if mini_window > 0:
 			sprayed = true
+			perfect = not automatic and mini_window >= DRIFT_WINDOW - PERFECT_TIME
 			if airborne:
 				spray = Spray.AIR
 			elif landing > 0:
@@ -151,8 +220,9 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 				follow_up = 0.46
 			mini = 0.68 if chained else 0.56
 			mini_window = 0
-		elif follow_up > 0 and follow_up <= 0.31:
+		elif follow_up > 0 and follow_up <= DOUBLE_WINDOW:
 			sprayed = true
+			perfect = follow_up >= DOUBLE_WINDOW - PERFECT_TIME
 			spray = Spray.DOUBLE
 			mini = 0.62
 			follow_up = 0
@@ -160,32 +230,31 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 			pedal_buffer = 0
 	throttle_last = gas
 	nitro_last = boost
-	# Travel heading controls the racing line. The chassis yaws into the slide.
-	if drift:
-		var input := steer * drift
-		var grip := 0.65 + input * (0.35 if input >= 0 else 0.47)
-		travel += (
-			dt
-			* drift
-			* grip
-			* (0.75 + 0.25 * absf(slip) / 0.59)
-			* tune[1]
-			* spec.drift_turn
-			* clampf(66.0 / maxf(speed, 27), 1.38, 2.22)
-		)
-		slip = move_toward(slip, drift * 0.59 * tune[2] * grip, dt * 3.8 * spec.response)
-		if tanks < 2:
-			charge += dt * minf(1.0, absf(slip) * 2.2) * minf(speed / 35, 1.0) * 0.95 * tune[4]
-			if charge >= 1:
-				tanks += 1
-				charge = 0 if tanks == 2 else charge - 1
-	else:
-		slip = move_toward(slip, 0, dt * 3.25 * tune[3] * spec.response)
-		var rate := (0.32 if airborne else 1.0) * lerpf(1.72, 0.91, clampf(absf(speed) / 47, 0, 1))
-		rate *= 1.0 - 0.45 * smoothstep(0, 0.55, absf(slip))
-		travel += dt * rate * spec.steering * steer * clampf(speed / 10, -1, 1) * tune[0]
-	var top := 63.0 if nitro else (54.0 if mini or pad else 45.0)
-	var acceleration := 39.0 if nitro or mini or pad else lerpf(19, 5, clampf(speed / 45, 0, 1))
+
+
+func double_boost() -> bool:
+	return nitro > 0 and mini > 0 and spray == Spray.DOUBLE
+
+
+func update_speed(dt: float, gas: bool, brake: bool):
+	var top := 45.0
+	var acceleration := lerpf(19, 5, clampf(speed / top, 0, 1))
+	if nitro:
+		top = 63.0
+		acceleration = 37.0 + 19.0 * smoothstep(NITRO_TIME - 0.28, NITRO_TIME, nitro)
+		if double_boost():
+			top = 66.0
+			acceleration += 12.0
+	elif mini:
+		var strong := spray in [Spray.DOUBLE, Spray.CHAIN, Spray.PERFECT_START]
+		top = 56.0 if strong else 54.0
+		acceleration = (36.0 if strong else 30.0) + 12.0 * smoothstep(0, 0.56, mini)
+	elif pad:
+		top = 54.0
+		acceleration = 39.0
+	if mini and perfect:
+		acceleration += 5.0
+		top = minf(66.0, top + 1.0)
 	if speed < 36:
 		acceleration *= spec.acceleration
 	if airborne:
@@ -194,13 +263,18 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 		else:
 			speed = move_toward(speed, 0, dt * 0.55)
 	elif brake:
-		speed = move_toward(speed, -10, dt * (30 if speed > 0 else 7))
+		speed = move_toward(speed, -10, dt * (16 + 20 * brake_load if speed > 0 else 7))
 	elif gas or nitro or mini or pad:
-		speed = move_toward(speed, top, dt * (acceleration if speed < top else 10.0))
+		var decay := lerpf(6, 12, smoothstep(0, 18, speed - top))
+		speed = move_toward(speed, top, dt * (acceleration if speed < top else decay))
 	else:
 		speed = move_toward(speed, 0, dt * 6.5)
 	if drift:
-		speed = move_toward(speed, 0, dt * (8.5 + absf(slip) * 4))
+		var drag := 8.5 + absf(slip) * 4 - 3.5 * drift_quality()
+		speed = move_toward(speed, 0, dt * drag * lerpf(0.45, 1.0, smoothstep(0, 0.14, drift_age)))
+
+
+func move(dt: float, track):
 	var previous := distance
 	if not airborne and absf(speed) > 1.0:
 		speed -= 9.81 * track.grade(distance) * forward().dot(track.tangent(distance)) * dt
@@ -226,15 +300,20 @@ func tick(dt: float, track, turn: float, gas: bool, brake: bool, shift: bool, bo
 	if hit_wall:
 		if normal.dot(forward()) * speed > 0:
 			var hit := absf(normal.dot(forward()))
-			if wall == 0:
+			var graze := hit < 0.18 and not airborne and not landing
+			if wall == 0 or not graze:
 				speed *= 0.98 - 0.71 * pow(hit, 1.35)
-				wall = 0.18
+			wall = 0.10 if graze else 0.18
 			var along: Vector2 = track.tangent(distance)
 			if along.dot(forward()) < 0:
 				along = -along
 			travel = Vector2.UP.angle_to(along - normal * signf(speed) * (0.04 + 0.12 * hit))
-			steer *= 0.25
-			cancel_slide()
+			if graze:
+				steer *= 0.7
+				slip *= 0.8
+			else:
+				steer *= 0.25
+				cancel_slide()
 
 	update_ground(track, previous, dt)
 

@@ -1181,7 +1181,11 @@ func driving():
 	text(1214, 690, "km/h", 14, AMBER)
 	var hint := ""
 	if g.countdown > 0:
-		hint = "联机竞速 · 等待统一发车" if g.online.client else "发车前最后 0.32 秒按油门触发起步加速"
+		hint = "最后 0.32 秒按住油门起步 · 最后 0.14 秒完美起步"
+		if g.online.client and g.online.client.slot < 0:
+			hint = "观战 · 等待统一发车"
+		elif g.countdown <= 0.32:
+			hint = "现在按住油门 · 完美起步" if g.countdown <= 0.14 else "现在按住油门 · 起步加速"
 	elif g.online.client and g.watch != g.online.client.slot:
 		hint = "观战 " + g.online.client.users[g.watch] + "  ·  ← → 切换"
 	elif g.watch and not g.online.client:
@@ -1195,17 +1199,21 @@ func driving():
 	elif d.unstable > 0:
 		hint = "扰流中，转向减弱"
 	elif m.follow_up > 0:
-		hint = "断位喷 · 松油门" if m.follow_up > 0.31 else "双喷 · 再按油门"
+		hint = "断位喷 · 松油门" if m.follow_up > m.DOUBLE_WINDOW else "双喷 · 再按油门"
 	elif m.airborne:
 		hint = "空喷 · 松开再按油门" if m.mini_window else ("空喷！" if m.mini and m.spray == m.Spray.AIR else "腾空中")
 	elif m.landing > 0:
 		hint = "落地喷 · 松开再按油门" if m.mini_window else "落地！"
-	elif m.pad > 0:
-		hint = "加速带！"
 	elif m.mini_window > 0:
 		hint = "松开再按油门！"
+	elif m.double_boost():
+		hint = "完美氮气双喷！" if m.perfect else "氮气双喷！"
+	elif m.drift and m.drift_quality() > 0.8:
+		hint = "最佳滑角 · 保持漂移"
 	elif m.mini:
-		hint = m.SPRAY_NAMES[m.spray] + "！"
+		hint = ("完美" if m.perfect else "") + m.SPRAY_NAMES[m.spray] + "！"
+	elif m.pad > 0:
+		hint = "加速带！"
 	elif m.drift:
 		hint = "漂移中  ·  反打回正"
 	elif r.message_time > 0:
@@ -1221,9 +1229,9 @@ func driving():
 	if hint:
 		centered_pill(666, 34, hint, 15)
 	if m.follow_up or m.mini_window:
-		var window: float = 0.42 if m.airborne else (0.22 if m.landing else 0.62)
+		var window: float = 0.42 if m.airborne else (0.22 if m.landing else m.DRIFT_WINDOW)
 		var ratio: float = m.follow_up / 0.46 if m.follow_up else m.mini_window / window
-		progress_bar(558, 650, 164, 10, ratio, AMBER if m.follow_up > 0.31 else BLUE)
+		progress_bar(558, 650, 164, 10, ratio, AMBER if m.follow_up > m.DOUBLE_WINDOW else BLUE)
 	if g.online.client and g.online.client.frame < 0:
 		centered_pill(88, 34, "赛道加载 %d / %d" % [g.online.client.loaded, g.online.client.users.size() - g.online.client.rules.bots], 16)
 	elif g.countdown > 0 or (r.elapsed < 0.65 and r.mode != r.PRACTICE):

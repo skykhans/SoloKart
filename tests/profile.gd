@@ -28,6 +28,9 @@ func _initialize():
 	p = read_profile()
 	assert(p.data.coins == 200 and p.data.career == 2)
 	assert(p.data.owned_drivers == [0, 1, 3, 4])
+	var old_key := p.key().replace(Profile.Motor.PHYSICS_VERSION, "physics4")
+	p.cfg.set_value("times", old_key, 98.0)
+	assert(p.best() == 0 and not old_key in p.ghost_path())
 	p.data.driver = 4
 	p.data.coins -= Profile.PRICES[4]
 	p.data.owned.append(4)
@@ -38,6 +41,7 @@ func _initialize():
 	assert(p.error.is_empty() and not FileAccess.file_exists(path + ".tmp"))
 	p = read_profile()
 	assert(p.cfg.get_value("meta", "version") == Profile.VERSION)
+	assert(p.cloud_data().times[old_key] == 98.0 and p.best() == 120.5)
 	p.cfg.set_value("meta", "version", 3)
 	p.cfg.erase_section_key("profile", "deadzone")
 	assert(p.cfg.save(path) == OK)

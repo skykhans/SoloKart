@@ -126,7 +126,14 @@ func _initialize():
 		var room = server.rooms.values()[0]
 		for d in room.race.drivers:
 			assert(d.car.model == 0 and d.car.tune == d.car.DEFAULTS)
-		room.countdown = 0
+		if size == 2:
+			room.countdown = 0.1
+			a.drive(0.0, 1)
+			pump(24)
+			assert(a.race.drivers[a.slot].car.spray == Profile.Motor.Spray.PERFECT_START)
+			assert(room.race.drivers[a.slot].car.mini > 0 and not room.race.drivers[b.slot].car.mini)
+		else:
+			room.countdown = 0
 		for step in 20:
 			for i in size:
 				players[i].drive(0.0, 1)
@@ -282,6 +289,8 @@ func _initialize():
 	assert(server.league.standings(a.identity, -1, 0, 0).entries.is_empty())
 	assert(server.league.records == restored.records)
 	var book := Server.League.new("")
+	book.records[1] = {"a": 40000}
+	assert(book.standings("a", 1, 0, 0).entries.is_empty())
 	for driver in ["b", "a", "c"]:
 		book.register(driver)
 	book.settle([["b", 61.1003], ["a", 61.1008]], 1)
@@ -290,6 +299,7 @@ func _initialize():
 	assert(tied.personal.is_empty() and tied.entries == [[1, "a", 61100], [1, "b", 61100]])
 	book.settle([["a", 55.0], ["b", 72.0]], 1)
 	assert(book.standings("b", 1, 0, 0).personal == [2, 61100])
+	assert(book.records[1] == {"a": 40000})
 	assert(server.league.players[a.identity].stars > 0 and server.league.players[a.identity].points == 1000)
 	a.command("create")
 	pump()

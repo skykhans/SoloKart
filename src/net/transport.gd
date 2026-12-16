@@ -1,6 +1,6 @@
 extends RefCounted
 const PORT := 29472
-const PROTOCOL := "SK16-3"
+const PROTOCOL := "SK16-4"
 const RANKED := 4
 const MATCH_SIZE := [2, 2, 4, 4, 2]
 var peer: ENetMultiplayerPeer
@@ -11,7 +11,7 @@ static func simulation_digest() -> PackedByteArray:
 	const Tracks = preload("res://src/track/circuit.gd")
 	const Kart = preload("res://src/kart/motor.gd")
 	var spec = Kart.MODELS[0]
-	var values := [Tracks.ROUTES, Tracks.WIDTH, Tracks.SHORTCUTS, Kart.DEFAULTS,
+	var values := [Kart.PHYSICS_VERSION, Tracks.ROUTES, Tracks.WIDTH, Tracks.SHORTCUTS, Kart.DEFAULTS,
 		spec.acceleration, spec.steering, spec.response, spec.drift_turn]
 	for terrain in Tracks.PROFILES:
 		values.append([terrain.hills, terrain.crest, terrain.incline, terrain.ramp_length, terrain.pads])

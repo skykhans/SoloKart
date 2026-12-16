@@ -84,8 +84,6 @@ const Ceremony = preload("res://src/race/ceremony.gd")
 var ceremony: Ceremony
 var intro := false
 var countdown := 0.0
-var start_boost := false
-var gas_last := false
 var watch := 0
 var cam_angle := 0.0
 var replay_offset := 0.0
@@ -654,8 +652,6 @@ func start():
 	intro = not course and countdown > 0
 	watch = 0
 	flash_time = 0
-	start_boost = false
-	gas_last = false
 	open("drive")
 	sound.beep(470)
 
@@ -1068,18 +1064,15 @@ func _physics_process(dt):
 	var me := race.drivers[0]
 	if countdown > 0:
 		if online.client:
+			online.drive(dt, 0, pedal, brake, false, false)
 			return
 		var before := ceili(countdown)
-		if pedal and not gas_last and countdown < 0.32:
-			start_boost = true
-		gas_last = pedal
+		me.car.stage_start(countdown, dt, pedal, brake)
 		countdown -= dt
 		if countdown <= 0:
 			sound.beep(940, 0.25)
 			if not course:
 				cfg.starts += 1
-			if pedal and start_boost:
-				me.car.mini = 0.65
 		elif ceili(countdown) != before:
 			sound.beep(470)
 		return

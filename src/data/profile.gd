@@ -299,7 +299,7 @@ func save():
 
 func key(route: int = data.route, rev: bool = data.reverse) -> String:
 	var parts := PackedStringArray(
-		["physics4", str(route), str(data.laps), str(data.model), str(int(data.auto))]
+		[Motor.PHYSICS_VERSION, str(route), str(data.laps), str(data.model), str(int(data.auto))]
 	)
 	if rev:
 		parts.append("rev")

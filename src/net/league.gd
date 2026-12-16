@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Motor = preload("res://src/kart/motor.gd")
 const TIERS := ["青铜", "白银", "黄金", "钻石", "大师"]
 var players := {}
 var season := ""
@@ -85,7 +86,7 @@ func standings(id: String, route: int, previous: int, page: int) -> Dictionary:
 	var seasons := history.keys()
 	seasons.sort()
 	if route >= 0:
-		var times: Dictionary = records.get(route, {})
+		var times: Dictionary = records.get(Motor.PHYSICS_VERSION, {}).get(route, {})
 		for driver in times:
 			rows.append([driver, times[driver]])
 		rows.sort_custom(func(a, b): return a[1] < b[1] if a[1] != b[1] else a[0] < b[0])
@@ -121,9 +122,8 @@ func standings(id: String, route: int, previous: int, page: int) -> Dictionary:
 
 
 func settle(order: Array, route: int):
-	if not records.has(route):
-		records[route] = {}
-	var times: Dictionary = records[route]
+	var current: Dictionary = records.get_or_add(Motor.PHYSICS_VERSION, {})
+	var times: Dictionary = current.get_or_add(route, {})
 	for entry in order:
 		if entry[1] > 0:
 			var ms := int(entry[1] * 1000)
