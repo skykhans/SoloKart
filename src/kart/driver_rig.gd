@@ -1,9 +1,9 @@
 extends Node3D
 
-const DRIVER_FILES := ["lingyun", "canglan", "chiyu", "shuanghua"]
+const DRIVER_FILES := ["lingyun", "canglan", "chiyu", "shuanghua", "kaykit_rogue"]
 const CROWN_FILES := ["jade_pin", "gold_crown"]
-const HAIR_COLORS := ["262124", "1d283b", "45211d", "ccd7e2"]
-const TRIM_COLORS := ["f5f2eb", "d8e8f2", "f5dfd5", "e6f2f5"]
+const HAIR_COLORS := ["262124", "1d283b", "45211d", "ccd7e2", "30223e"]
+const TRIM_COLORS := ["f5f2eb", "d8e8f2", "f5dfd5", "e6f2f5", "fff1d7"]
 const GOLD_COLOR := Color("d1a45c")
 const SKIN_COLOR := Color("f4c7a1")
 const LEATHER_COLOR := Color("3d271c")
@@ -120,19 +120,13 @@ func _make_mat(albedo: Color, rough: float, metal: float, tex: Texture2D = null)
 func attach_crown(helmet: int, ghost: bool):
 	if not skeleton or head_idx < 0:
 		return
-	var stale := root_node.find_child("CrownSocket", true, false)
-	var socket: BoneAttachment3D = stale as BoneAttachment3D
+	var socket := root_node.find_child("CrownSocket", true, false) as Node3D
 	if not socket:
-		if stale:
-			stale.free()
-		socket = BoneAttachment3D.new()
-		socket.name = "CrownSocket"
-		socket.bone_name = "Head"
-		socket.bone_idx = head_idx
-		skeleton.add_child(socket)
-	else:
-		socket.bone_name = "Head"
-		socket.bone_idx = head_idx
+		var attachment := BoneAttachment3D.new()
+		attachment.name = "CrownSocket"
+		attachment.bone_name = "Head"
+		skeleton.add_child(attachment)
+		socket = attachment
 	var path := crown_path(helmet)
 	if not ResourceLoader.exists(path):
 		return

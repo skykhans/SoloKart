@@ -323,7 +323,7 @@ func prepare_grid(race, outfits: Array, ghost: bool, users := [], slot := 0):
 		if users or not d.id:
 			outfit = outfits[d.id]
 		else:
-			outfit = Vector4i(d.car.model, d.id, d.id % 2, d.id % 4)
+			outfit = Vector4i(d.car.model, d.id, d.id % 2, d.id % KartView.DriverRig.DRIVER_FILES.size())
 		if race.teams:
 			outfit.y = 3 if d.id % 2 == 0 else 1
 		build_car(race.COLORS[outfit.y], outfit.x, outfit.z, name_tag, false, outfit.w)

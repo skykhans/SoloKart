@@ -3,10 +3,11 @@ const Circuit = preload("res://src/track/circuit.gd")
 const Controls = preload("res://src/app/controls.gd")
 const Motor = preload("res://src/kart/motor.gd")
 const PAINTS := ["青玉", "靛蓝", "琥珀", "朱砂", "绛紫", "桃夭", "鎏金", "玄墨"]
-const DRIVERS := ["凌云", "沧澜", "赤羽", "霜华"]
+const DRIVERS := ["凌云", "沧澜", "赤羽", "霜华", "青萝"]
 const LEVELS := ["新秀", "进阶", "专家"]
 const PRICES := [0, 0, 0, 0, 120, 160, 220, 260]
-const DRIVER_PRICES := [0, 0, 140, 200]
+const DRIVER_PRICES := [0, 0, 140, 200, 0]
+static var free_drivers := range(DRIVERS.size()).filter(func(i): return DRIVER_PRICES[i] == 0)
 const HELMET_PRICES := [0, 150]
 const QUESTS := [
 	{"title": "完成 2 场对战", "goal": 2, "reward": 60},
@@ -29,7 +30,7 @@ var data := {
 	"licenses": [0, 0, 0],
 	"exam_times": [0.0, 0.0, 0.0],
 	"owned": [0, 1, 2, 3],
-	"owned_drivers": [0, 1],
+	"owned_drivers": free_drivers.duplicate(),
 	"owned_helmets": [0],
 	"quest_day": "",
 	"quest_prog": [0, 0, 0],
@@ -86,7 +87,7 @@ static var LIMITS := {
 	"resolution": [0, 3],
 	"sensitivity": [5, 15],
 	"ui_scale": [8, 12],
-	"driver": [0, 3]
+	"driver": [0, DRIVERS.size() - 1]
 }
 var error := ""
 var read_only := false
@@ -127,6 +128,9 @@ func load_data():
 		return
 	if not valid_profile(candidate):
 		return
+	for i in free_drivers:
+		if i not in candidate.owned_drivers:
+			candidate.owned_drivers.append(i)
 	for section in ["times", "splits"]:
 		if loaded.has_section(section):
 			for id in loaded.get_section_keys(section):
@@ -171,7 +175,7 @@ func valid_profile(p: Dictionary) -> bool:
 		if p[k].size() != data[k].size():
 			return false
 	var sizes := {
-		"lessons": 7, "medals": 5, "owned": 8, "owned_drivers": 4, "owned_helmets": 2,
+		"lessons": 7, "medals": 5, "owned": 8, "owned_drivers": DRIVERS.size(), "owned_helmets": 2,
 		"quest_claimed": 3, "licenses": 4, "bindings": 0x80000000
 	}
 	for k in sizes:

@@ -81,9 +81,19 @@ func run():
 	make_game()
 	await process_frame
 	check(game.page == "home" and game.hud.buttons.size() == 10, "home")
+	game.open("onboard")
+	await process_frame
+	check(game.hud.buttons[0].encloses(game.nick_field.get_rect()), "nickname field inside button")
+	game.adjust("选择车手", -1)
+	check(game.cfg.driver == 4 and game.profile.valid_profile(game.cfg), "free starter")
+	choose("完成创建")
 	for menu in ["操作指南", "车手档案", "驾驶调校", "系统设置", "车库与涂装"]:
 		choose(menu)
 		await process_frame
+		var first: Rect2 = game.hud.buttons[0]
+		check(first.size.x < 428, "compact menu " + menu)
+		if game.page in ["guide", "profile", "garage"]:
+			check(first.position.x == 70, "left aligned menu " + menu)
 		game.back()
 	choose("赛事设置")
 	game.adjust("比赛模式", 1)
@@ -95,7 +105,15 @@ func run():
 	game.back()
 	game._physics_process(STEP)
 	check(game.countdown == 3, "paused")
-	choose("驾驶调校")
+	await process_frame
+	var tune_button: Rect2 = game.hud.buttons[1]
+	check(tune_button.size.x < 300 and tune_button.get_center().x == 640, "compact pause menu")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = game.hud.get_global_transform() * tune_button.get_center()
+	game._input(click)
+	check(game.page == "tune", "pause menu click")
 	game.adjust("普通转向", 1)
 	check(is_equal_approx(game.race.drivers[0].car.tune[0], 1.05), "tune")
 	game.back()
@@ -119,6 +137,7 @@ func run():
 	game.start()
 	finish()
 	await process_frame
+	check(game.hud.buttons[0].size.x < 388, "compact race stats")
 	var ghost_path = game.profile.ghost_path()
 	game.start()
 	check(game.ghost.size() > 0 and game.world.karts.size() == 2, "ghost")

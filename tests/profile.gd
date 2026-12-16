@@ -18,6 +18,7 @@ func _initialize():
 	assert(FileAccess.file_exists(path))
 	var legacy := ConfigFile.new()
 	legacy.set_value("profile", "coins", 200)
+	legacy.set_value("profile", "owned_drivers", [0, 1, 3])
 	legacy.set_value("profile", "licenses", [1, 2, 3])
 	legacy.set_value("profile", "career", 2)
 	legacy.set_value(
@@ -26,6 +27,8 @@ func _initialize():
 	assert(legacy.save(path) == OK)
 	p = read_profile()
 	assert(p.data.coins == 200 and p.data.career == 2)
+	assert(p.data.owned_drivers == [0, 1, 3, 4])
+	p.data.driver = 4
 	p.data.coins -= Profile.PRICES[4]
 	p.data.owned.append(4)
 	p.data.paint = 4
@@ -36,6 +39,7 @@ func _initialize():
 	p = read_profile()
 	assert(p.cfg.get_value("meta", "version") == Profile.VERSION)
 	assert(p.data.coins == 80 and p.data.paint == 4 and 4 in p.data.owned)
+	assert(p.data.driver == 4 and p.data.owned_drivers == [0, 1, 3, 4])
 	assert(p.data.cup.scores[0] == 8 and p.data.licenses == [1, 2, 3])
 	for route in Profile.Circuit.NAMES.size():
 		assert(p.best(route) == 120.5 + route and p.data.route == 0)
@@ -56,7 +60,8 @@ func _initialize():
 		{"cup": {"route": 1}},
 		{"tune": [1, 1, 1, 1, NAN]},
 		{"owned": [9]},
-		{"driver": 4},
+		{"driver": 2},
+		{"driver": Profile.DRIVERS.size()},
 		{"version": Profile.VERSION + 1}
 	]:
 		var broken := ConfigFile.new()

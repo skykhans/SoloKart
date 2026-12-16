@@ -113,8 +113,6 @@ func _ready():
 	add_child(sound)
 	add_child(hud)
 	add_child(online)
-	nick_field.position = Vector2(216, 134)
-	nick_field.size = Vector2(268, 34)
 	nick_field.max_length = 16
 	nick_field.placeholder_text = "输入车手昵称"
 	hud.style_input(nick_field, 18)
@@ -437,7 +435,8 @@ func adjust(row: String, dir: int):
 		"车手":
 			driver_sel = posmod(driver_sel + dir, Profile.DRIVERS.size())
 		"选择车手":
-			cfg.driver = posmod(cfg.driver + dir, Profile.DRIVERS.size())
+			var choices: Array = cfg.owned_drivers
+			cfg.driver = choices[posmod(choices.find(cfg.driver) + dir, choices.size())]
 		"冠饰":
 			helmet_sel = 1 - helmet_sel
 		"涂装":

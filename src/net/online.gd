@@ -42,8 +42,6 @@ var poll_contacts := 0.0
 
 func _ready():
 	game = get_parent()
-	field.position = Vector2(594, 128)
-	field.size = Vector2(624, 44)
 	field.max_length = 128
 	game.hud.style_input(field, 20)
 	field.visible = false

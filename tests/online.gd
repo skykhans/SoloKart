@@ -15,8 +15,9 @@ func pump(count := 16):
 
 
 func _initialize():
-	assert(Server.valid_outfit(Vector4i(2, 7, 1, 3)))
-	for invalid in [null, [0, 0, 0, 0], Vector4i(-1, 0, 0, 0), Vector4i(0, 8, 0, 0), Vector4i(0, 0, 2, 0), Vector4i(0, 0, 0, 4)]:
+	const Profile = preload("res://src/data/profile.gd")
+	assert(Server.valid_outfit(Vector4i(2, 7, 1, 4)))
+	for invalid in [null, [0, 0, 0, 0], Vector4i(-1, 0, 0, 0), Vector4i(0, 8, 0, 0), Vector4i(0, 0, 2, 0), Vector4i(0, 0, 0, Profile.DRIVERS.size())]:
 		assert(not Server.valid_outfit(invalid))
 	var outdated := Client.new()
 	outdated.receive(1, ["challenge", "SK12-6", PackedByteArray()])
@@ -28,7 +29,7 @@ func _initialize():
 	var test_port := server.peer.host.get_local_port()
 	for i in 8:
 		var c := Client.new()
-		c.outfit = Vector4i(i % 3, i, i % 2, i % 4)
+		c.outfit = Vector4i(i % 3, i, i % 2, i % Profile.DRIVERS.size())
 		c.connect_to("127.0.0.1", test_port, "")
 		players.append(c)
 	pump(120)
