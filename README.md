@@ -2,6 +2,8 @@
 
 Godot 4.7.2 · GDScript · Windows x64 网络客户端 · 1.6.0-rc3
 
+本机单人试玩（Node.js 20+）双击根目录的 `试玩.cmd`，自动登录 `demo`，密码 `SoloKart123`。首次可选「跳过引导」，进入大厅后按 Enter 开赛。试玩服务仅监听 `127.0.0.1:29475`，随游戏退出，进度单独保存在 `~/.solokart/demo`。
+
 运行 `dist/windows/SoloKart.exe`，注册或登录后进入游戏。单人和联机模式都需要账号。玩家只需下载 `-win64.zip`，自建服务器还需要 `-accounts.zip`。详见[游玩说明](docs/游玩说明.txt)和[服务端部署](docs/服务端部署.md)。
 
 ## 本机联机

@@ -36,6 +36,11 @@ func _ready():
 		game.hud.add_child(field)
 		fields[label] = field
 	fields["账号服务"].text = endpoint
+	if OS.has_environment("SOLOKART_DEMO_PASSWORD"):
+		fields["账号服务"].text = "http://127.0.0.1:29475"
+		fields["账号"].text = "demo"
+		fields["密码"].text = OS.get_environment("SOLOKART_DEMO_PASSWORD")
+		activate("登录")
 
 
 func _process(dt):
