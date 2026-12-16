@@ -194,8 +194,8 @@ const GUIDE := [
 	"手柄  RT / LT 油门刹车，左摇杆转向，{14} 漂移",
 	"{15} 氮气，{16} 道具，{17} 换槽，{18} 复位，{19} 后视"
 ]
-var font := SystemFont.new()
-var title_font := SystemFont.new()
+var font: Font
+var title_font: Font
 var buttons := []
 var styles := {}
 var maps := {}
@@ -207,10 +207,16 @@ func _ready():
 	size = Vector2(1280, 720)
 	get_viewport().size_changed.connect(layout)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	font.font_names = ["Microsoft YaHei UI", "Noto Sans SC", "PingFang SC"]
-	font.font_weight = 600
-	title_font.font_names = ["KaiTi", "STKaiti", "Source Han Serif SC", "Microsoft YaHei UI"]
-	title_font.font_weight = 700
+	if OS.has_feature("web"):
+		font = load("res://assets/fonts/NotoSansSC.otf")
+		title_font = font
+	else:
+		font = SystemFont.new()
+		font.font_names = ["Microsoft YaHei UI", "Noto Sans SC", "PingFang SC"]
+		font.font_weight = 600
+		title_font = SystemFont.new()
+		title_font.font_names = ["KaiTi", "STKaiti", "Source Han Serif SC", "Microsoft YaHei UI"]
+		title_font.font_weight = 700
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 

@@ -26,8 +26,17 @@ func select_row(g, label):
 
 
 func run():
-	assert(server.listen("127.0.0.1", 0, "") == OK)
-	var test_port := server.peer.host.get_local_port()
+	var websocket := "--ws" in OS.get_cmdline_user_args()
+	var test_port: int
+	if websocket:
+		var tcp := TCPServer.new()
+		assert(tcp.listen(0, "127.0.0.1") == OK)
+		test_port = tcp.get_local_port()
+		tcp.stop()
+		assert(server.listen("127.0.0.1", test_port, "", true) == OK)
+	else:
+		assert(server.listen("127.0.0.1", 0, "") == OK)
+		test_port = server.peer.host.get_local_port()
 	for i in 2:
 		var g = Main.instantiate()
 		g.profile.path = "res://.godot/net_test_%d_%d.cfg" % [OS.get_process_id(), i]
@@ -43,6 +52,8 @@ func run():
 		games.append(g)
 		select_row(g, "联机大厅")
 		await process_frame
+		if websocket:
+			g.online.field.text = "ws://127.0.0.1:%d/ws" % test_port
 		select_row(g, "连接服务器")
 	pump(80)
 	await process_frame
@@ -273,5 +284,5 @@ func run():
 		DirAccess.remove_absolute(g.online.key_file)
 		g.free()
 	server.close()
-	print("LOBBY PASS")
+	print("WS LOBBY PASS" if websocket else "LOBBY PASS")
 	quit()

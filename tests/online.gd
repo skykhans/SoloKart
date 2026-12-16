@@ -26,7 +26,7 @@ func _initialize():
 	different.receive(1, ["challenge", Client.PROTOCOL, PackedByteArray(), PackedByteArray([1])])
 	assert("配置不一致" in different.error)
 	assert(server.listen("127.0.0.1", 0, "") == OK)
-	var test_port := server.peer.host.get_local_port()
+	var test_port: int = server.peer.host.get_local_port()
 	for i in 8:
 		var c := Client.new()
 		c.outfit = Vector4i(i % 3, i, i % 2, i % Profile.DRIVERS.size())

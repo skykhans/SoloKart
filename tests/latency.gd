@@ -84,7 +84,7 @@ func pump(count: int):
 
 func _initialize():
 	assert(host.listen("127.0.0.1", 0, "") == OK)
-	var test_port := host.peer.host.get_local_port()
+	var test_port: int = host.peer.host.get_local_port()
 	host.link.rng.seed = 193
 	for i in 4:
 		var r := Racer.new()

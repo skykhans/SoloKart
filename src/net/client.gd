@@ -40,6 +40,10 @@ var pending_inputs := []
 
 
 func connect_to(host: String, port := PORT, file := "user://online.key"):
+	var websocket := host.begins_with("wss://") or host.begins_with("ws://")
+	if not websocket and (OS.has_feature("web") or "://" in host):
+		fail("请输入 ws:// 或 wss:// 游戏服务器地址")
+		return
 	if file and FileAccess.file_exists(file):
 		key = CryptoKey.new()
 		if key.load(file) != OK:
@@ -51,7 +55,9 @@ func connect_to(host: String, port := PORT, file := "user://online.key"):
 			fail("车手密钥保存失败")
 			return
 	identity = key.save_to_string(true).sha256_text().left(12)
-	if peer.create_client(host, port) != OK:
+	peer = WebSocketMultiplayerPeer.new() if websocket else ENetMultiplayerPeer.new()
+	var status: Error = peer.create_client(host) if websocket else peer.create_client(host, port)
+	if status != OK:
 		fail("连接失败")
 
 

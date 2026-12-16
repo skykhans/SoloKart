@@ -1,9 +1,10 @@
 extends RefCounted
 const PORT := 29472
+const WS_PORT := 29473
 const PROTOCOL := "SK13-1"
 const RANKED := 4
 const MATCH_SIZE := [2, 2, 4, 4, 2]
-var peer := ENetMultiplayerPeer.new()
+var peer: MultiplayerPeer
 var crypto := Crypto.new()
 
 
@@ -22,9 +23,10 @@ static func simulation_digest() -> PackedByteArray:
 
 func send(to: int, data: Array, fast := false):
 	peer.set_target_peer(to)
-	peer.transfer_mode = (
-		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED if fast else MultiplayerPeer.TRANSFER_MODE_RELIABLE
-	)
+	if peer is ENetMultiplayerPeer:
+		peer.transfer_mode = (
+			MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED if fast else MultiplayerPeer.TRANSFER_MODE_RELIABLE
+		)
 	peer.put_packet(var_to_bytes(data))
 
 
@@ -45,4 +47,5 @@ func receive(_id: int, _data: Array):
 
 
 func close():
-	peer.close()
+	if peer:
+		peer.close()

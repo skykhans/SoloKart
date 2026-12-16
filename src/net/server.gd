@@ -17,19 +17,26 @@ var serial := 0
 var check := 0.0
 
 
-func listen(address: String, port := PORT, path := "user://league.cfg") -> Error:
+func listen(address: String, port := PORT, path := "user://league.cfg", websocket := false) -> Error:
 	league = League.new(path)
 	if path and not league.path:
 		return ERR_FILE_CORRUPT
-	peer.set_bind_ip(address)
+	peer = WebSocketMultiplayerPeer.new() if websocket else ENetMultiplayerPeer.new()
 	peer.peer_connected.connect(challenge)
 	peer.peer_disconnected.connect(drop)
+	if websocket:
+		return peer.create_server(port, address)
+	peer.set_bind_ip(address)
 	return peer.create_server(port, 64)
 
 
 func challenge(client: int):
-	pending[client] = crypto.generate_random_bytes(32)
-	send(client, ["challenge", PROTOCOL, pending[client], digest])
+	if ids.size() + pending.size() >= 64:
+		peer.disconnect_peer(client)
+		return
+	var nonce := crypto.generate_random_bytes(32)
+	pending[client] = {"nonce": nonce, "timeout": 10.0}
+	send(client, ["challenge", PROTOCOL, nonce, digest])
 
 
 static func valid_outfit(value) -> bool:
@@ -52,13 +59,13 @@ func login(client: int, msg: Array):
 	var key := CryptoKey.new()
 	if key.load_from_string(msg[2], true) != OK:
 		return
-	if not crypto.verify(HashingContext.HASH_SHA256, pending[client], msg[3], key):
+	if not crypto.verify(HashingContext.HASH_SHA256, pending[client].nonce, msg[3], key):
 		return
-	pending.erase(client)
 	var id := key.save_to_string(true).sha256_text().left(12)
 	if online.has(id):
 		send(client, ["error", "车手已在线"])
 		return
+	pending.erase(client)
 	league.register(id)
 	ids[client] = id
 	online[id] = client
@@ -486,6 +493,11 @@ func settle(room: Room):
 
 func tick(dt: float):
 	poll()
+	for client in pending.keys():
+		pending[client].timeout -= dt
+		if pending[client].timeout <= 0:
+			pending.erase(client)
+			peer.disconnect_peer(client)
 	for id in reports.keys():
 		if not online.has(id):
 			reports[id].remaining -= dt

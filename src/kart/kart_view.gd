@@ -6,7 +6,7 @@ const RUBBER := "101627"
 const STEEL := "916135"
 const ICE := "97ead3"
 static var finish := ShaderMaterial.new()
-static var tag_font: SystemFont
+static var tag_font: Font
 var chassis := Node3D.new()
 var yoke := Node3D.new()
 var grip_left := Marker3D.new()
@@ -62,8 +62,11 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 		sparks = particles(Vector3.ZERO, true)
 	if label:
 		if not tag_font:
-			tag_font = SystemFont.new()
-			tag_font.font_names = ["Microsoft YaHei UI"]
+			if OS.has_feature("web"):
+				tag_font = load("res://assets/fonts/NotoSansSC.otf")
+			else:
+				tag_font = SystemFont.new()
+				tag_font.font_names = ["Microsoft YaHei UI"]
 		name_tag = Label3D.new()
 		name_tag.text = label
 		name_tag.font = tag_font

@@ -49,14 +49,14 @@ var online: OnlineType
 var profile := Profile.new()
 var cfg := profile.data
 var tracks := {}
-var instance_lock := PacketPeerUDP.new()
+var instance_lock: PacketPeerUDP
 var preview_key := ""
 var race: Session
 var world: Scenery
 var camera: Camera3D
 const HudType = preload("res://src/ui/hud.gd")
 var hud: HudType
-var nick_field := LineEdit.new()
+var nick_field: LineEdit
 const SoundType = preload("res://src/audio/race_audio.gd")
 var sound: SoundType
 var page := "home"
@@ -93,18 +93,22 @@ func _ready():
 		for arg in args:
 			if arg.begins_with("--bind="):
 				bind_ip = arg.trim_prefix("--bind=")
-		var err := server.listen(bind_ip)
+		var websocket := "--ws" in args
+		var port := Server.WS_PORT if websocket else Server.PORT
+		var path := "user://web_league.cfg" if websocket else "user://league.cfg"
+		var err := server.listen(bind_ip, port, path, websocket)
 		if err != OK:
 			push_error(error_string(err))
 			get_tree().quit(1)
 		else:
-			print("SOLOKART SERVER READY ", bind_ip)
+			print("SOLOKART SERVER READY ", "WS " if websocket else "ENet ", bind_ip, ":", port)
 		return
 	online = OnlineType.new()
 	camera = Camera3D.new()
 	hud = HudType.new()
 	sound = SoundType.new()
-	configure_instance(args)
+	if not OS.has_feature("web"):
+		configure_instance(args)
 	profile.load_data()
 	controls.configure(cfg.bindings, cfg.pad_bindings)
 	paint = cfg.paint
@@ -113,6 +117,7 @@ func _ready():
 	add_child(sound)
 	add_child(hud)
 	add_child(online)
+	nick_field = LineEdit.new()
 	nick_field.max_length = 16
 	nick_field.placeholder_text = "输入车手昵称"
 	hud.style_input(nick_field, 18)
@@ -126,8 +131,8 @@ func _ready():
 func settings():
 	AudioServer.set_bus_mute(0, cfg.mute or cfg.volume == 0)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.01, cfg.volume / 10.0)))
-	get_window().mode = Window.MODE_FULLSCREEN if cfg.fullscreen else Window.MODE_WINDOWED
-	if DisplayServer.get_name() != "headless":
+	if not OS.has_feature("web") and DisplayServer.get_name() != "headless":
+		get_window().mode = Window.MODE_FULLSCREEN if cfg.fullscreen else Window.MODE_WINDOWED
 		DisplayServer.window_set_vsync_mode(
 			DisplayServer.VSYNC_ENABLED if cfg.vsync else DisplayServer.VSYNC_DISABLED
 		)
@@ -161,6 +166,7 @@ func configure_instance(args: PackedStringArray):
 			return
 	if DisplayServer.get_name() == "headless":
 		return
+	instance_lock = PacketPeerUDP.new()
 	for slot in 16:
 		if instance_lock.bind(29500 + slot, "127.0.0.1") == OK:
 			if slot > 0:
@@ -252,7 +258,9 @@ func open(next: String):
 func refresh():
 	match page:
 		"home":
-			rows = ["快速开赛", "联机大厅", "驾驶学院", "赛事设置", "车库与涂装", "驾驶调校", "车手档案", "操作指南", "系统设置", "退出游戏"]
+			rows = ["快速开赛", "联机大厅", "驾驶学院", "赛事设置", "车库与涂装", "驾驶调校", "车手档案", "操作指南", "系统设置"]
+			if not OS.has_feature("web"):
+				rows.append("退出游戏")
 		"school":
 			rows = ["开始挑战", "选择课程", "自由训练", "车手生涯", "返回大厅"]
 		"practice":
@@ -292,6 +300,8 @@ func refresh():
 			)
 		"video":
 			rows = ["全屏", "窗口分辨率", "画质", "动态阴影", "垂直同步", "帧率上限", "显示辅助", "返回设置"]
+			if OS.has_feature("web"):
+				rows = ["画质", "动态阴影", "帧率上限", "显示辅助", "返回设置"]
 		"display":
 			rows = ["加速视野", "镜头抖动", "色觉辅助", "界面缩放", "返回画面设置"]
 		"profile":
@@ -559,7 +569,8 @@ func back():
 		"network":
 			online.back()
 		"home":
-			open("quit")
+			if not OS.has_feature("web"):
+				open("quit")
 		"drive":
 			open("pause")
 		"pause":
@@ -586,7 +597,7 @@ func activate():
 		return
 	match row:
 		"联机大厅":
-			online.menu("address")
+			online.enter()
 		"自由训练":
 			open("practice")
 		"进入训练场":
@@ -790,7 +801,7 @@ func _input(e):
 	hud.mouse_mode = false
 	if key == KEY_ESCAPE:
 		back()
-	elif key == KEY_M or key == KEY_F11:
+	elif key == KEY_M or (key == KEY_F11 and not OS.has_feature("web")):
 		adjust("静音" if key == KEY_M else "全屏", 1)
 	elif key == KEY_F1 and not online.client and not course and page in ["drive", "pause", "home", "tune"]:
 		if page == "tune":
@@ -844,13 +855,13 @@ func _input(e):
 			if page == "home":
 				if key in [KEY_LEFT, KEY_RIGHT]:
 					if cursor:
-						cursor = (
-							1 + (cursor - 1) / 3 * 3 + posmod(cursor - 1 + (1 if key == KEY_RIGHT else -1), 3)
-						)
+						var first := 1 + (cursor - 1) / 3 * 3
+						var count := mini(3, rows.size() - first)
+						cursor = first + posmod(cursor - first + (1 if key == KEY_RIGHT else -1), count)
 				elif key == KEY_UP:
 					cursor = 7 if not cursor else maxi(0, cursor - 3)
 				else:
-					cursor = 1 if not cursor else (0 if cursor >= 7 else cursor + 3)
+					cursor = 1 if not cursor else (0 if cursor + 3 >= rows.size() else cursor + 3)
 				sound.beep(680, 0.045)
 				return
 		match key:
@@ -885,7 +896,8 @@ func feedback(event: String):
 
 
 func _exit_tree():
-	instance_lock.close()
+	if instance_lock:
+		instance_lock.close()
 	if server:
 		server.close()
 

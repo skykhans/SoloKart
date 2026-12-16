@@ -138,6 +138,22 @@ func change_board(direction: int):
 	)
 
 
+func enter():
+	if OS.has_feature("web"):
+		var location = JavaScriptBridge.get_interface("location")
+		var scheme := "wss://" if location.protocol == "https:" else "ws://"
+		connect_game(scheme + location.host + "/ws")
+	else:
+		menu("address")
+
+
+func connect_game(address: String):
+	client = Client.new()
+	client.outfit = game.profile.outfit()
+	client.connect_to(address, port, key_file)
+	menu("connecting")
+
+
 func activate(row: String):
 	field.release_focus()
 	match row:
@@ -147,13 +163,11 @@ func activate(row: String):
 			host = field.text.strip_edges()
 			if host.is_empty():
 				host = "127.0.0.1"
-			client = Client.new()
-			client.outfit = game.profile.outfit()
-			client.connect_to(host, port, key_file)
-			menu("connecting")
+			connect_game(host)
 		"断开连接":
 			disconnect_game()
-			menu("address")
+			if not OS.has_feature("web"):
+				menu("address")
 		"快速匹配":
 			menu("modes")
 		"匹配玩法":
@@ -327,7 +341,7 @@ func lines() -> Array:
 	var list := []
 	match view:
 		"address":
-			return ["输入局域网服务器地址，默认端口 UDP 29472", "Enter 完成输入，再选择连接服务器"]
+			return ["跨端联机  wss://游戏域名/ws", "局域网输入 IP，默认端口 UDP 29472", "Enter 完成输入，再选择连接服务器"]
 		"connecting":
 			return ["正在连接服务器…"]
 		"error":
