@@ -111,6 +111,71 @@ func build(world, track):
 	roofs.clear()
 
 
+# Local X points away from the road. Keep decorations in the same culling batch as the rail.
+func roadside(world, route: int, foot: Vector3, frame: Basis, side: int, index: int):
+	var out := frame.x * side
+	var yaw := frame.get_euler()
+	var high := 5.0 + 1.8 * sin(index * 1.79)
+	var base := foot + out * 2.8 - Vector3.UP * 0.6
+	match route:
+		0, 3:
+			var blossom := route == 3
+			var leaves := ["ffddde", "ee90a9", "dc6082"] if blossom else ["a0c863", "60994c", "337561"]
+			world.part(base - Vector3.UP * 3.8, Vector3(5, 8, 6), "45655a", "cone", Vector3(PI, 0, 0))
+			world.part(base, Vector3(5.6, 1.2, 7), "71935d", "ball")
+			world.part(base + Vector3.UP * high * 0.42, Vector3(0.48, high, 0.48), "623f36", "wheel", yaw + Vector3(0, 0, side * 0.07))
+			for j in 3:
+				var crown := base + frame.z * (j - 1) * 1.8 + Vector3.UP * (high + (1.5 if j == 1 else 0.0))
+				var branch := crown - (base + Vector3.UP * high * 0.55)
+				world.part(crown - branch * 0.5, Vector3(0.24, branch.length(), 0.24), "573330", "wheel", Quaternion(Vector3.UP, branch.normalized()).get_euler())
+				var spread := 1.1 + 0.35 * sin(index + j)
+				for k in 4:
+					var angle := k * PI * 0.5 + index + j
+					var offset := (out * cos(angle) + frame.z * sin(angle)) * spread
+					var bud := crown + offset + Vector3.UP * (0.64 * sin(angle * 2.4))
+					var size := Vector3(3.5, 2.3 if blossom else 1.65, 3.1)
+					world.part(bud, size, leaves[(index + j + k) % 3], "ball", yaw)
+		1:
+			var post := foot + out * 0.9
+			world.part(post + Vector3.UP * 2.7, Vector3(0.32, 6, 0.32), WOOD, "wheel")
+			world.part(post + Vector3.UP * 5.3, Vector3(3.6, 0.28, 0.35), WOOD, "box", yaw)
+			for j in [-1, 1]:
+				var lamp: Vector3 = post + out * j * 1.35 + Vector3.UP * 4.15
+				world.part(lamp, Vector3(0.24, 2.4, 0.24), GOLD, "wheel")
+				world.part(lamp, Vector3(1.14, 1.56, 1.14), "ed4824", "ball")
+				world.part(lamp, Vector3(1.16, 0.18, 1.16), "ffce60", "wheel")
+		2:
+			world.part(base - Vector3.UP * 5, Vector3(5.8, 10, 6), "46628a", "cone", Vector3(PI, 0, 0))
+			world.part(base + Vector3.UP * 1.4, Vector3(0.5, 3.2, 0.5), "483740", "wheel")
+			for j in 4:
+				var top := base + Vector3.UP * (2.6 + j * high * 0.27)
+				var width := 5.8 - j * 1.08
+				world.part(top, Vector3(width, 3.2, width), "244766", "cone")
+				world.part(top + Vector3.UP * 0.58, Vector3(width * 0.84, 2.6, width * 0.84), "e1f9ff", "cone")
+		4:
+			world.part(base, Vector3(1.6, 24, 1.6), "ecd6a5", "wheel")
+			world.part(base - Vector3.UP * 14, Vector3(2.5, 4, 2.5), GOLD, "cone", Vector3(PI, 0, 0))
+			for h in [-12, -10, 2, 9, 11]:
+				world.part(base + Vector3.UP * h, Vector3(2.14, 0.62, 2.14), GOLD, "wheel")
+			world.part(base + Vector3.UP * 12, Vector3(4.4, 0.58, 4.4), "875123", "box", yaw)
+			world.part(base + Vector3.UP * 13.4, Vector3(4.3, 2.7, 4.3), "428674", "cone")
+			world.part(base + Vector3.UP * 15, Vector3.ONE * 1.1, "ffe79b", "ball")
+		5:
+			world.part(base - Vector3.UP * 4, Vector3(6.4, 9, 7.4), "394f8b", "cone", Vector3(PI, 0, 0))
+			world.part(base, Vector3(6.6, 1.5, 7.6), "a2cfea", "ball")
+			for j in 5:
+				var angle := j * TAU / 5 + index
+				var radius := 0.0 if j == 0 else 1.8
+				var offset := (out * cos(angle) + frame.z * sin(angle)) * radius
+				var shard := base + offset
+				var size := high * (1.48 if j == 0 else 0.65 + 0.24 * cos(angle))
+				var axis := (Vector3.UP + offset * 0.22).normalized()
+				var tilt := Quaternion(Vector3.UP, axis).get_euler()
+				var width := 3.2 if j == 0 else 2.1
+				var color: String = ["66deff", "8175cf", "94bdff", "47acdf", "a7ecff"][j]
+				world.part(shard + axis * (size * 0.45), Vector3(width, size, width), color, "cone", tilt)
+
+
 # A concave tiled slope with a raised lip at both ends of the eave.
 func roof_face(center: Vector3, wall: Basis, radius: float, route: int):
 	var last := PackedVector3Array()

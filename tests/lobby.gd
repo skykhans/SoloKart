@@ -166,6 +166,8 @@ func run():
 	room.race.deadline = room.race.elapsed
 	pump()
 	assert(a.online.view == "podium" and server.reports.has(uid))
+	assert(a.online.client.info.race_stats.size() == 4)
+	assert(a.online.client.race.replay.duration() == float(a.online.client.race.elapsed))
 	select_row(a, "保存录像")
 	assert("保存录像" not in a.rows and a.online.client.race.replay.saved)
 	var recorded = a.online.client.race.replay
@@ -251,6 +253,10 @@ func run():
 		assert(g.ceremony.places[0].label == g.online.client.labels[0])
 		g._process(0.8)
 		g.end_ceremony()
+		assert("精彩集锦" in g.rows and g.online.client.info.race_stats[1] > 0)
+		select_row(g, "精彩集锦")
+		assert(g.race.replay.clip_index == 0 and g.race.replay.clip_title() == "冲线瞬间")
+		g.back()
 		assert("返回联机大厅" in g.rows)
 		select_row(g, "返回联机大厅")
 	pump()

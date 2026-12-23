@@ -105,6 +105,8 @@ func menu(next: String):
 			game.rows = ["返回联机大厅"]
 			if client.race and client.race.replay and client.race.replay.frames.size() > 1:
 				game.rows.push_front("观看回放")
+				if client.race.replay.clips:
+					game.rows.append("精彩集锦")
 				if not client.race.replay.saved:
 					game.rows.insert(1, "保存录像")
 			if client.can_return:
@@ -260,13 +262,12 @@ func activate(row: String):
 			else:
 				game.notice = "录像保存失败，请检查磁盘空间"
 			game.notice_time = 3
-		"观看回放":
+		"观看回放", "精彩集锦":
 			game.load_course(client.route)
 			game.race = client.race
 			game.watch = maxi(0, client.slot)
 			game.world.prepare_grid(client.race, client.outfits, false, client.labels, client.slot, client.flames)
-			game.race.replay.seek(game.race.replay.times[0])
-			game.race.replay.paused = false
+			game.race.replay.begin(row == "精彩集锦")
 			game.open("replay")
 		"榜单类型":
 			change_board(1)
@@ -357,6 +358,7 @@ func _physics_process(dt):
 			field.hide()
 			game.load_course(client.route)
 			game.race = client.race
+			game.intro = true
 			game.watch = maxi(0, client.slot)
 			game.cam_angle = game.race.drivers[game.watch].car.travel
 			game.flash_time = 0
@@ -500,6 +502,9 @@ func lines() -> Array:
 						+ ("   %d : %d" % client.scores if client.rules.mode == 2 else "")
 					)
 				)
+			var stats: Array = client.info.race_stats
+			list.append("最快单圈  %s     极速  %.0f km/h" % [game.hud.stamp(stats[0]), stats[1]])
+			list.append("超车  %d 次     最佳漂移  %.2f 秒" % [stats[2], stats[3]])
 			for entry in client.results:
 				list.append(
 					(

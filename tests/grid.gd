@@ -7,8 +7,12 @@ const STEP := 1.0 / 120
 
 func _initialize():
 	var failed := 0
-	var reverse := "--reverse" in OS.get_cmdline_user_args()
-	for route in Circuit.NAMES.size():
+	var args := OS.get_cmdline_user_args()
+	var reverse := "--reverse" in args
+	var routes := range(Circuit.NAMES.size())
+	if args and args[0].is_valid_int():
+		routes = [int(args[0])]
+	for route in routes:
 		var track := Circuit.new(route, reverse)
 		for mode in 4:
 			for level in 3:

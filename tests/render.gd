@@ -10,6 +10,12 @@ func _initialize():
 func capture(label: String):
 	for i in 4:
 		await RenderingServer.frame_post_draw
+	var hud = game.hud
+	for i in hud.buttons.size():
+		var button: Rect2 = hud.buttons[i]
+		assert(hud.get_viewport_rect().encloses(hud.get_global_transform() * button), label + " button outside viewport")
+		for j in i:
+			assert(not button.intersects(hud.buttons[j]), label + " overlapping buttons")
 	var image := root.get_texture().get_image()
 	assert(image != null and image.get_width() >= 1280)
 	assert(image.save_png("res://.godot/qa_" + label + ".png") == OK)
@@ -23,6 +29,7 @@ func run():
 	game.cfg.fps = 3
 	game.profile.path = "res://.godot/render_%d.cfg" % OS.get_process_id()
 	root.add_child(game)
+	await capture("account")
 	preload("res://tests/auth_server.gd").setup(game, 0, true)
 	game.set_physics_process(false)
 	assert(game.page == "onboard")
@@ -39,7 +46,7 @@ func run():
 	game.hud.mouse_mode = false
 	game.open("garage")
 	await capture("garage")
-	game.orbit = 5.7
+	game.orbit = 8.2
 	await capture("front")
 	game.cursor = game.rows.find("氮气尾焰")
 	for style in 3:
@@ -48,11 +55,20 @@ func run():
 		game.adjust("氮气尾焰", 1)
 	game.open("setup")
 	await capture("setup")
+	var eye: Vector3 = game.camera.position
+	game.adjust("赛道", 1)
+	game.adjust("反向赛道", 1)
+	await capture("reverse")
+	assert(game.world.track.reversed and game.camera.position != eye)
+	game.adjust("反向赛道", 1)
+	game.adjust("赛道", -1)
 	game.open("settings")
 	await capture("settings")
 	game.open("video")
 	await capture("video")
 	game.open("display")
+	game.adjust("漂移角度", 1)
+	game.adjust("连续喷射", 1)
 	for size in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1680, 720)]:
 		root.size = size
 		for factor in [8, 12]:
@@ -133,20 +149,48 @@ func run():
 		game.cfg.mode = i % 3
 		game.cfg.model = i % 3
 		game.start()
+		if i == 0:
+			game.countdown = 2.65
+			await capture("aerial")
+			game.countdown = 1.4
+			await capture("driver")
+			assert(not game.world.karts[1].name_tag.visible)
+			game.countdown = 0.25
+			await capture("countdown")
 		game.countdown = 0
 		for step in 450:
 			game.race.tick(1.0 / 120, 0, false, false, false, false, true)
 		game.cam_angle = game.race.drivers[0].car.travel
 		await capture("drive%d" % i)
+		assert(game.sound.gear > 0 and game.sound.rpm > 1200)
+		var surface: int = [0, 1, 2, 0, 0, 2][i]
+		assert(game.sound.road.stream == game.sound.tires[surface])
+		assert(game.sound.music.stream == game.sound.songs[1])
+		if i == 0:
+			game.race.drivers[0].gates = 4 * (game.race.goal - 1)
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			assert(game.sound.music.stream == game.sound.songs[2])
 		if i in [0, 2]:
 			game.race.elapsed = 18 if i == 0 else 67
 			game.race.drivers[0].car.nitro = 1
 			game.race.drivers[0].car.speed = 57
 			await capture("rain" if i == 0 else "snow")
 		if i == 1:
-			for step in 360:
+			while not game.race.done:
 				game.race.tick(1.0 / 120, 0, false, false, false, false, true)
+			game.profile.record(game.race)
 			game.open("result")
+			await capture("stats")
+			var name: String = game.cfg.nickname
+			game.cfg.nickname = "风车谷的车手今天也要努力练习漂移"
+			await capture("long_name")
+			game.cfg.nickname = name
+			game.cursor = game.rows.find("精彩集锦")
+			assert(game.cursor >= 0)
+			game.activate()
+			await capture("clips")
+			game.back()
 			game.cursor = game.rows.find("观看回放")
 			game.activate()
 			game.race.replay.seek(2.5)

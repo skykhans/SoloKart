@@ -1,6 +1,6 @@
 extends RefCounted
 
-const PHYSICS_VERSION := "physics5"
+const PHYSICS_VERSION := "physics6"
 const MODELS := [
 	preload("res://src/kart/gale.tres"),
 	preload("res://src/kart/blaze.tres"),
@@ -27,12 +27,16 @@ var counter_time := 0.0
 var charge := 0.0
 var tanks := 0
 var mini_window := 0.0
-enum Spray { NORMAL, CUT, DOUBLE, AIR, LAND, CHAIN, START, PERFECT_START }
-const SPRAY_NAMES := ["小喷", "断位喷", "双喷", "空喷", "落地喷", "连喷", "起步加速", "完美起步"]
+enum Spray { NORMAL, CUT, DOUBLE, AIR, LAND, CHAIN, START, PERFECT_START, DRAG }
+const SPRAY_NAMES := ["小喷", "断位喷", "双喷", "空喷", "落地喷", "连喷", "起步加速", "完美起步", "拖漂喷"]
 const NITRO_TIME := 2.45
 const DRIFT_WINDOW := 0.62
 const DOUBLE_WINDOW := 0.31
 const PERFECT_TIME := 0.09
+const AIR_WINDOW := 0.42
+const LAND_WINDOW := 0.22
+const DRAG_TIME := 0.20
+var drag_hold := 0.0
 var spray := Spray.NORMAL
 var perfect := false
 var follow_up := 0.0
@@ -75,6 +79,7 @@ func recover(track):
 
 
 func clear_windows():
+	drag_hold = 0
 	mini_window = 0
 	follow_up = 0
 	pedal_buffer = 0
@@ -130,7 +135,7 @@ func update_steering(dt: float, turn: float, brake: bool, shift: bool):
 	var fast := smoothstep(22, 63, speed)
 	var response := lerpf(9.5, 6.0, fast) + 5.0 * smoothstep(0, 0.6, absf(steer))
 	if turn * steer < 0:
-		response = 19.0
+		response = 19.0 + 4.0 * fast * absf(slip)
 	elif absf(turn) < absf(steer):
 		response = 15.0
 	steer = move_toward(steer, turn, dt * response * spec.response)
@@ -146,7 +151,7 @@ func update_steering(dt: float, turn: float, brake: bool, shift: bool):
 			drift_age = 0
 		counter_time = 0
 		clear_windows()
-		chained = mini > 0 and spray in [Spray.NORMAL, Spray.CUT, Spray.DOUBLE, Spray.CHAIN]
+		chained = mini > 0 and spray in [Spray.NORMAL, Spray.CUT, Spray.DOUBLE, Spray.CHAIN, Spray.DRAG]
 	if drift:
 		drift_age += dt
 		var opposite := -turn * drift
@@ -159,15 +164,21 @@ func update_steering(dt: float, turn: float, brake: bool, shift: bool):
 				cut = straightened
 			drift = 0
 
-	var contact := 0.32 if airborne else 1.0 - 0.28 * smoothstep(0, 0.22, landing)
+	var contact := 0.32 if airborne else 1.0 - 0.28 * smoothstep(0, LAND_WINDOW, landing)
 	if drift:
 		var input := steer * drift
 		var grip := 0.65 + input * (0.35 if input >= 0 else 0.47)
 		var flick := brake_load * maxf(0, input)
 		var target: float = drift * (0.59 + 0.13 * flick) * tune[2] * grip
+		# Relaxing the steering under load lets the rear tyres settle into a long arc.
+		var relaxed := absf(turn) < 0.18 and not brake and speed >= 24.0 and not wall
+		if relaxed:
+			target = lerpf(target, drift * 0.4, smoothstep(0.10, 0.23, drift_age))
 		var reversing := slip * drift < 0
 		var response_rate := 5.6 if reversing else 3.8 + flick
 		slip = move_toward(slip, target, dt * response_rate * spec.response)
+		if drag_hold < DRAG_TIME:
+			drag_hold = minf(DRAG_TIME, drag_hold + dt) if relaxed and drift_quality() >= 0.8 else 0.0
 		var yaw := (0.75 + 0.25 * absf(slip) / 0.59) * (1.0 + 0.22 * flick)
 		var rate := clampf(66.0 / maxf(speed, 27), 1.38, 2.22)
 		travel += dt * drift * grip * yaw * tune[1] * spec.drift_turn * rate * contact
@@ -178,6 +189,8 @@ func update_steering(dt: float, turn: float, brake: bool, shift: bool):
 				tanks += 1
 				charge = 0 if tanks == 2 else charge - 1
 	else:
+		if not mini_window:
+			drag_hold = 0
 		var recovery := 5.2 if cut or turn * slip < 0 else 3.25
 		if not brake:
 			recovery += 4.0 * smoothstep(0, 0.25, brake_load)
@@ -191,6 +204,10 @@ func update_steering(dt: float, turn: float, brake: bool, shift: bool):
 func drift_quality() -> float:
 	# Holding a moderate slip angle conserves momentum through a long corner.
 	return smoothstep(0.12, 0.24, drift_age) * (1.0 - smoothstep(0.04, 0.16, absf(slip * drift - 0.4)))
+
+
+func spray_window() -> float:
+	return AIR_WINDOW if airborne else (LAND_WINDOW if landing else DRIFT_WINDOW)
 
 
 func update_boost(dt: float, gas: bool, brake: bool, boost: bool):
@@ -207,18 +224,21 @@ func update_boost(dt: float, gas: bool, brake: bool, boost: bool):
 	if gas and not brake and (automatic or not throttle_last or pedal_buffer > 0):
 		if mini_window > 0:
 			sprayed = true
-			perfect = not automatic and mini_window >= DRIFT_WINDOW - PERFECT_TIME
+			perfect = not automatic and mini_window >= spray_window() - PERFECT_TIME
 			if airborne:
 				spray = Spray.AIR
 			elif landing > 0:
 				spray = Spray.LAND
+			elif drag_hold >= DRAG_TIME and not cut:
+				spray = Spray.DRAG
 			elif chained:
 				spray = Spray.CHAIN
 			else:
 				spray = Spray.CUT if cut else Spray.NORMAL
 			if cut and not automatic:
 				follow_up = 0.46
-			mini = 0.68 if chained else 0.56
+			mini = 0.74 if spray == Spray.DRAG else (0.68 if chained else 0.56)
+			drag_hold = 0
 			mini_window = 0
 		elif follow_up > 0 and follow_up <= DOUBLE_WINDOW:
 			sprayed = true
@@ -246,7 +266,7 @@ func update_speed(dt: float, gas: bool, brake: bool):
 			top = 66.0
 			acceleration += 12.0
 	elif mini:
-		var strong := spray in [Spray.DOUBLE, Spray.CHAIN, Spray.PERFECT_START]
+		var strong := spray in [Spray.DOUBLE, Spray.CHAIN, Spray.PERFECT_START, Spray.DRAG]
 		top = 56.0 if strong else 54.0
 		acceleration = (36.0 if strong else 30.0) + 12.0 * smoothstep(0, 0.56, mini)
 	elif pad:
@@ -280,24 +300,10 @@ func move(dt: float, track):
 		speed -= 9.81 * track.grade(distance) * forward().dot(track.tangent(distance)) * dt
 	pos += forward() * speed * dt
 	distance = track.project(pos, distance)
-	var center: Vector2 = track.sample_at(distance)
-	var delta := pos - center
-	var limit: float = track.WIDTH - 1.16
-	var hit_wall := false
-	var normal := Vector2.ZERO
-	if track.in_shortcut(distance):
-		var limits: Vector2 = track.lateral_limits(distance)
-		var side_vec: Vector2 = track.tangent(distance).rotated(PI / 2)
-		var lateral := delta.dot(side_vec)
-		if lateral < limits.x or lateral > limits.y:
-			hit_wall = true
-			normal = side_vec * (-1.0 if lateral < limits.x else 1.0)
-			pos = center + side_vec * clampf(lateral, limits.x, limits.y)
-	elif delta.length() > limit:
-		hit_wall = true
-		normal = delta.normalized()
-		pos = center + normal * limit
-	if hit_wall:
+	var excess: Vector2 = track.wall_excess(pos, distance)
+	if not excess.is_zero_approx():
+		pos -= excess
+		var normal := excess.normalized()
 		if normal.dot(forward()) * speed > 0:
 			var hit := absf(normal.dot(forward()))
 			var graze := hit < 0.18 and not airborne and not landing
@@ -334,7 +340,7 @@ func update_ground(track, previous: float, dt: float):
 			altitude = track.height(track.lip)
 			drift = 0
 			clear_windows()
-			mini_window = 0.42
+			mini_window = AIR_WINDOW
 	if airborne:
 		vertical_speed -= 18.0 * dt
 		altitude += vertical_speed * dt
@@ -342,7 +348,7 @@ func update_ground(track, previous: float, dt: float):
 		if altitude > floor_y:
 			return
 		airborne = false
-		landing = 0.22
+		landing = LAND_WINDOW
 		mini_window = landing if not wall and speed > 12 else 0.0
 		vertical_speed = 0
 	altitude = floor_y

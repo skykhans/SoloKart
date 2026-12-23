@@ -29,6 +29,7 @@ var base_poses := {}
 var blink_timer := 2.4
 var blink_phase := 0.0
 var wind_phase := 0.0
+var wind_side := 0.0
 var flinch := 0.0
 var has_tree := false
 
@@ -108,6 +109,14 @@ func apply_materials(driver: int, paint: String, ghost: bool):
 						coat.rim_enabled = true
 						coat.rim = 0.24
 						coat.rim_tint = 0.68
+					elif mat_name == "Mat_Hair":
+						coat.rim_enabled = true
+						coat.rim = 0.34
+						coat.rim_tint = 0.54
+						coat.metallic_specular = 0.36
+					elif mat_name == "Mat_Metal_Gold":
+						coat.emission_enabled = true
+						coat.emission = GOLD_COLOR * 0.26
 					mesh_inst.set_surface_override_material(s, coat)
 		if ghost:
 			mesh_inst.transparency = 0.72
@@ -241,20 +250,26 @@ func update_pose(steer: float, speed: float, slip: float, nitro: bool, dt: float
 		if head_idx >= 0:
 			var look := Quaternion.from_euler(Vector3(0.0, -0.34 * steer + 0.48 * slip, 0.10 * steer))
 			skeleton.set_bone_pose_rotation(head_idx, base_poses[head_idx] * look)
+	# Pivot at the seat before solving the hands. A sliding kart leans into the corner.
+	var blend := 1.0 - exp(-dt * 11.0) if dt > 0 else 1.0
+	var lean_z := -clampf(slip * 0.19 + steer * 0.038, -0.15, 0.15) * smoothstep(4, 34, speed)
+	rotation.z = lerpf(rotation.z, lean_z, blend)
+	position.x = 0.74 * sin(rotation.z)
 	if skeleton and skeleton.is_inside_tree() and grip_l != Vector3.ZERO and grip_r != Vector3.ZERO:
 		solve_grips(grip_l, grip_r)
 	if skeleton and (hair_bones.size() or ribbon_bones.size()):
 		var wind := clampf(speed / 50.0, 0.0, 1.0)
 		wind_phase = fmod(wind_phase + dt * (4.0 + 4.5 * wind), TAU * 10)
+		wind_side = lerpf(wind_side, (0.25 * steer - 0.52 * slip) * wind, 1.0 - exp(-dt * 7.0))
 		var t := wind_phase
 		for k in hair_bones.size():
 			var idx := hair_bones[k]
-			var sway := Quaternion.from_euler(Vector3((-0.28 - 0.06 * sin(t + k)) * wind, 0.0, (0.24 * steer - 0.32 * slip) * wind))
+			var sway := Quaternion.from_euler(Vector3((-0.28 - 0.06 * sin(t + k)) * wind, 0.0, wind_side * (0.75 + k * 0.12)))
 			skeleton.set_bone_pose_rotation(idx, base_poses[idx] * sway)
 		for k in ribbon_bones.size():
 			var idx := ribbon_bones[k]
 			var wave := sin(t * 1.4 - k * 0.68)
-			var sway := Quaternion.from_euler(Vector3((-0.34 - 0.11 * wave) * wind, wave * 0.08 * wind, (0.30 * steer - 0.38 * slip) * wind))
+			var sway := Quaternion.from_euler(Vector3((-0.34 - 0.11 * wave) * wind, wave * 0.08 * wind, wind_side + 0.06 * wave * wind))
 			skeleton.set_bone_pose_rotation(idx, base_poses[idx] * sway)
 	if head_meshes.size() and dt > 0.0:
 		blink_timer -= dt

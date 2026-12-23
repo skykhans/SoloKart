@@ -63,6 +63,8 @@ var data := {
 	"deadzone": 16,
 	"rumble": true,
 	"colorblind": false,
+	"angle_hud": false,
+	"streak_hud": false,
 	"cam_shake": true,
 	"ui_scale": 10,
 	"fullscreen": false,
@@ -79,7 +81,7 @@ var data := {
 	"flame": 0,
 	"onboarded": false
 }
-const VERSION := 4
+const VERSION := 5
 const FLAMES := ["青焰", "金焰", "紫焰"]
 static var LIMITS := {
 	"avatar": [1, 9],
@@ -132,7 +134,7 @@ func load_data():
 	var candidate := data.duplicate(true)
 	if loaded.has_section("profile"):
 		for k in data:
-			var since: int = {"avatar": 3, "flame": 3, "deadzone": 4}.get(k, 2)
+			var since: int = {"avatar": 3, "flame": 3, "deadzone": 4, "angle_hud": 5, "streak_hud": 5}.get(k, 2)
 			if version >= since and not loaded.has_section_key("profile", k):
 				return
 			candidate[k] = loaded.get_value("profile", k, data[k])

@@ -18,6 +18,8 @@ func run():
 		var world := World.new()
 		root.add_child(world)
 		world.build(track)
+		assert(world.road_mat.get_shader_parameter("route") == route)
+		assert(world.env.sky.sky_material.get_shader_parameter("route") == route)
 		var peak := 90.0 - route * 72.0 / TAU
 		world.weather(peak, 0)
 		assert(not world.precipitation)
@@ -27,6 +29,7 @@ func run():
 		assert(world.precipitation.visible and world.precipitation.multimesh.visible_instance_count > 1490)
 		assert(world.precipitation.material_override.get_shader_parameter("snow") == (route in [2, 5]))
 		world.weather(0, 1)
+		assert((world.env.sky.sky_material.get_shader_parameter("night") > 0.7) == (route == 5))
 		assert(not world.precipitation.visible)
 		assert(world.batches.is_empty())
 		var chunks := 0
@@ -57,7 +60,7 @@ func run():
 			assert(kart.proxy.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 			assert(kart.casters[0].cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 			world.set_shadows(2)
-			assert(not kart.proxy and kart.casters[0].cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+			assert(kart.contact and not kart.proxy and kart.casters[0].cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 			world.set_shadows(-1)
 			assert(not world.sun.shadow_enabled and not kart.proxy and not kart.contact)
 			world.set_shadows(0)
@@ -69,6 +72,7 @@ func run():
 			m.speed = 40
 			m.drift = 1
 			m.drift_age = 0.3
+			m.slip = 0.4
 			m.steer = 1
 			m.nitro = 1
 			race.elapsed = 1.0
@@ -80,6 +84,10 @@ func run():
 			assert(rig.skeleton.get_bone_pose_rotation(hair) != rig.base_poses[hair])
 			assert(rig.crown_node.scene_file_path == rig.crown_path(helmet))
 			assert(kart.fire.visible and kart.smoke[0].emitting and kart.embers[0].emitting)
+			assert(kart.embers[0].material_override.albedo_color == Color("64ffe9"))
+			var replay := Session.Replay.new()
+			replay.capture(race)
+			assert(replay.frames[0].effects[0] & 128)
 			assert(kart.wheels.size() == 4 and kart.wheels[3].rotation.x < 0)
 			assert(kart.hubs[0].rotation.y < 0 and kart.hubs[1].rotation.y == 0)
 			assert(kart.yoke.rotation.z < 0 and rig.anim_tree.get("parameters/steer_space/blend_position") == 1.0)

@@ -9,6 +9,44 @@ var time := 0.0
 var paused := false
 var labels := []
 var saved := false
+var clips := []
+var clip_index := -1
+var cut := false
+
+
+func set_clips(segments: Array):
+	clips.clear()
+	for segment in segments:
+		if segment.end > times[0]:
+			segment.start = maxf(times[0], segment.start)
+			clips.append(segment)
+
+
+func begin(highlights: bool):
+	clip_index = 0 if highlights else -1
+	time = clips[0].start if highlights else times[0]
+	paused = false
+	cut = true
+
+
+func clip_title() -> String:
+	var labels_now := PackedStringArray()
+	for index in clips[clip_index].events:
+		labels_now.append(["精彩超车", "极限反超", "冲线瞬间"][index])
+	return " · ".join(labels_now)
+
+
+func jump(direction: int):
+	if clip_index < 0:
+		seek(time + direction * 5)
+	else:
+		clip_index = clampi(clip_index + direction, 0, clips.size() - 1)
+		time = clips[clip_index].start
+	cut = true
+
+
+func at_end() -> bool:
+	return time >= duration() if clip_index < 0 else clip_index == clips.size() - 1 and time >= clips[-1].end
 
 
 func capture(race):
@@ -41,7 +79,9 @@ func capture(race):
 			flags |= 16
 			if m.drift_age >= 0.23:
 				flags |= 32
-		if m.mini and m.spray in [m.Spray.DOUBLE, m.Spray.CHAIN, m.Spray.LAND]:
+				if m.drift_quality() >= 0.8:
+					flags |= 128
+		if m.mini and m.spray in [m.Spray.DOUBLE, m.Spray.CHAIN, m.Spray.LAND, m.Spray.DRAG]:
 			flags |= 64
 		effects.append(flags)
 	var crates := 0
@@ -70,7 +110,17 @@ func play(world, dt: float):
 	if frames.size() < 2:
 		return
 	if not paused:
-		seek(time + dt)
+		if clip_index < 0:
+			seek(time + dt)
+		else:
+			var clip: Dictionary = clips[clip_index]
+			time += dt * (0.55 if clip.end - time < 1.2 else 1.0)
+			if time >= clip.end:
+				if clip_index + 1 < clips.size():
+					jump(1)
+				else:
+					time = clip.end
+					paused = true
 	var i := clampi(times.bsearch(time, false) - 1, 0, frames.size() - 2)
 	var a := frames[i]
 	var b := frames[i + 1]
@@ -90,7 +140,7 @@ func play(world, dt: float):
 		kart.shield.visible = bool(flags & 1)
 		kart.fire.visible = bool(flags & 2)
 		kart.low_quality = world.low_quality
-		kart.tire_fx(bool(flags & 16), bool(flags & 32), not paused)
+		kart.tire_fx(bool(flags & 16), bool(flags & 32), not paused, bool(flags & 128))
 		if kart.contact:
 			kart.contact.visible = not (flags & 8)
 		kart.pose(m.y, m.z, m.w, 0.0, bool(flags & 4), 0.0 if paused else dt)

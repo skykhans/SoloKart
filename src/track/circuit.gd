@@ -240,6 +240,17 @@ func lateral_limits(s: float) -> Vector2:
 	return Vector2(low, high)
 
 
+# Outward displacement beyond the legal driving surface, including widened lanes.
+func wall_excess(p: Vector2, s: float) -> Vector2:
+	var delta := p - sample_at(s)
+	if not in_shortcut(s):
+		return delta - delta.limit_length(WIDTH - 1.16)
+	var axis := tangent(s).rotated(PI / 2)
+	var offset := delta.dot(axis)
+	var limits := lateral_limits(s)
+	return axis * (offset - clampf(offset, limits.x, limits.y))
+
+
 func sample_at(s: float, offset := 0.0) -> Vector2:
 	var k := fposmod(s, length_m) * inv_step
 	var f := floorf(k)

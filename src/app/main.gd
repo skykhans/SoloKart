@@ -49,6 +49,8 @@ const FLAGS := {
 	"自动油门": "auto",
 	"反向赛道": "reverse",
 	"色觉辅助": "colorblind",
+	"漂移角度": "angle_hud",
+	"连续喷射": "streak_hud",
 	"镜头抖动": "cam_shake"
 }
 const Server = preload("res://src/net/server.gd")
@@ -63,9 +65,12 @@ var cfg := profile.data
 var tracks := {}
 var instance_lock: PacketPeerUDP
 var preview_key := ""
+var preview_distance := 0.0
+const INTRO_END := 0.9
 var race: Session
 var world: Scenery
 var camera: Camera3D
+var fill_light: OmniLight3D
 const HudType = preload("res://src/ui/hud.gd")
 var hud: HudType
 var nick_field: LineEdit
@@ -120,6 +125,13 @@ func _ready():
 	paint = cfg.paint
 	camera.far = 720
 	add_child(camera)
+	fill_light = OmniLight3D.new()
+	fill_light.light_color = Color("fff0dc")
+	fill_light.light_energy = 0.52
+	fill_light.omni_range = 6.0
+	fill_light.omni_attenuation = 0.7
+	fill_light.position = Vector3(1.2, 0.6, -2.2)
+	camera.add_child(fill_light)
 	add_child(sound)
 	add_child(hud)
 	add_child(online)
@@ -134,6 +146,8 @@ func _ready():
 	hud.add_child(nick_field)
 	settings()
 	open("account")
+	if "--offline" in args:
+		account.activate("单机试玩")
 
 
 func settings():
@@ -238,6 +252,18 @@ func garage_cost() -> int:
 
 
 func preview():
+	if page in ["setup", "practice"]:
+		var cup: bool = cfg.mode == Session.CUP
+		if page == "practice":
+			load_course(training_route())
+			preview_distance = training_start()
+		else:
+			var route: int = cfg.cup.route if cfg.cup else 0
+			load_course(route if cup else cfg.route, cfg.reverse and not cup)
+			preview_distance = 0
+		world.clear_grid()
+		preview_key = ""
+		return
 	var rev: bool = cfg.reverse and cfg.mode != Session.CUP
 	load_course(cfg.route, rev)
 	var d_idx: int = driver_sel if page == "garage" else cfg.driver
@@ -253,7 +279,7 @@ func preview():
 
 
 func open(next: String):
-	if next != "account" and (not account.token or account.recovery_code):
+	if next != "account" and not account.can_play():
 		return
 	if page == "account" and next != page:
 		account.hide_fields()
@@ -273,14 +299,15 @@ func open(next: String):
 		online.field.visible = false
 		online.field.release_focus()
 	hud.buttons.clear()
-	sound.soundtrack(
-		race != null and page not in ["home", "school", "practice", "report", "result"], cfg.music
-	)
+	if page != "drive":
+		sound.silence()
+	if page not in ["drive", "pause", "leave"]:
+		sound.soundtrack(page == "replay", cfg.music)
 	cursor = 0
 	notice_time = 0
 	if world and world.precipitation and page not in ["drive", "replay", "pause"]:
 		world.precipitation.hide()
-	if page in ["home", "school", "practice", "onboard", "library"]:
+	if page in ["home", "school", "practice", "setup", "onboard", "library"]:
 		course = null
 		race = null
 		ghost.clear()
@@ -290,6 +317,7 @@ func open(next: String):
 		preview()
 		world.weather(0, quality)
 	if page == "garage":
+		orbit = 5.7
 		paint = cfg.paint
 		driver_sel = cfg.driver
 		helmet_sel = cfg.helmet
@@ -303,6 +331,8 @@ func refresh():
 	match page:
 		"home":
 			rows = ["快速开赛", "联机大厅", "驾驶学院", "赛事设置", "车库与涂装", "驾驶调校", "车手档案", "操作指南", "系统设置", "退出游戏"]
+			if account.offline:
+				rows[1] = "联机登录"
 		"school":
 			rows = ["开始挑战", "选择课程", "自由训练", "车手生涯", "返回大厅"]
 		"practice":
@@ -348,10 +378,13 @@ func refresh():
 		"video":
 			rows = ["全屏", "窗口分辨率", "画质", "动态阴影", "垂直同步", "帧率上限", "显示辅助", "返回设置"]
 		"display":
-			rows = ["加速视野", "镜头抖动", "色觉辅助", "界面缩放", "返回画面设置"]
+			rows = ["加速视野", "镜头抖动", "色觉辅助", "漂移角度", "连续喷射", "界面缩放", "返回画面设置"]
 		"profile":
 			profile.refresh_quests()
 			rows = ["账号与云存档", "车手头像", "编辑昵称", "领取任务奖励", "联机录像", "新手引导", "返回大厅"]
+			if account.offline:
+				rows[0] = "联机登录"
+				rows.erase("联机录像")
 		"library":
 			recordings.refresh(self)
 			rows = ["返回车手档案"]
@@ -381,6 +414,10 @@ func refresh():
 				rows = ["下一站" if cfg.cup else "再战巡回杯", "返回大厅"]
 			if race.replay and race.replay.frames.size() > 1:
 				rows.insert(rows.size() - 1, "观看回放")
+				var replay := race.replay
+				replay.set_clips(race.drivers[0].stats.highlights(replay.times[0], replay.duration()))
+				if replay.clips:
+					rows.insert(rows.size() - 1, "精彩集锦")
 		_:
 			rows = []
 
@@ -482,12 +519,15 @@ func adjust(row: String, dir: int):
 		"训练目标":
 			drill = posmod(drill + dir, Academy.DRILLS.size()) as Academy.Drill
 			refresh()
+			preview()
 			return
 		"训练赛道":
 			practice_route = posmod(practice_route + dir, Circuit.NAMES.size())
+			preview()
 			return
 		"起始区段":
 			practice_gate = posmod(practice_gate + dir, 4)
+			preview()
 			return
 		"初始速度":
 			practice_speed = posmod(practice_speed + dir * 30, 180)
@@ -592,7 +632,7 @@ func training_start() -> float:
 
 
 func start():
-	if not account.token or account.recovery_code:
+	if not account.can_play():
 		return
 	if ceremony:
 		end_ceremony()
@@ -713,6 +753,8 @@ func activate():
 		online.activate(row)
 		return
 	match row:
+		"联机登录":
+			account.sign_out()
 		"账号与云存档":
 			open("account")
 		"联机大厅":
@@ -735,9 +777,8 @@ func activate():
 			start()
 		"快速开赛", "开始比赛", "再来一局", "下一站", "再战巡回杯", "重新开赛":
 			start()
-		"观看回放":
-			race.replay.seek(0)
-			race.replay.paused = false
+		"观看回放", "精彩集锦":
+			race.replay.begin(row == "精彩集锦")
 			world.marks.visible_instance_count = 0
 			watch = 0
 			open("replay")
@@ -877,7 +918,7 @@ func _input(e):
 			if e.pressed and e.keycode == KEY_ESCAPE:
 				field.release_focus()
 			return
-	if ceremony or (page == "drive" and intro and countdown > 1.3 and not online.client):
+	if ceremony or (page == "drive" and intro and countdown > INTRO_END):
 		if (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ENTER, KEY_SPACE, KEY_ESCAPE]) or (e is InputEventJoypadButton and e.pressed and e.button_index in [JOY_BUTTON_A, JOY_BUTTON_B]) or (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT):
 			if ceremony:
 				end_ceremony()
@@ -966,11 +1007,12 @@ func _input(e):
 		if key in [KEY_LEFT, KEY_RIGHT]:
 			watch = posmod(watch + (1 if key == KEY_RIGHT else -1), race.drivers.size())
 		elif key in [KEY_UP, KEY_DOWN]:
-			race.replay.seek(race.replay.time + (5 if key == KEY_UP else -5))
+			race.replay.jump(1 if key == KEY_UP else -1)
 		elif key in [KEY_SPACE, KEY_ENTER]:
-			if race.replay.time == race.replay.duration():
-				race.replay.seek(0)
-			race.replay.paused = not race.replay.paused
+			if race.replay.at_end():
+				race.replay.begin(race.replay.clip_index >= 0)
+			else:
+				race.replay.paused = not race.replay.paused
 	elif page == "drive":
 		if countdown > 0:
 			return
@@ -1103,6 +1145,7 @@ func _physics_process(dt):
 				air_sprayed = true
 			elif (drill == Academy.Drill.DOUBLE and m.spray == Motor.Spray.DOUBLE
 				or drill == Academy.Drill.CHAIN and m.spray == Motor.Spray.CHAIN
+				or drill == Academy.Drill.DRAG and m.spray == Motor.Spray.DRAG
 				or drill == Academy.Drill.JUMP and air_sprayed and m.spray == Motor.Spray.LAND):
 				drill_hits += 1
 				sound.beep(1280, 0.18)
@@ -1147,32 +1190,55 @@ func _physics_process(dt):
 		next_camera(1)
 
 
+func flyover(dt: float):
+	var track = world.track
+	preview_distance = fposmod(preview_distance + dt * 35, track.length_m)
+	var focus := preview_distance + 29.0
+	var eye: Vector2 = track.sample_at(preview_distance)
+	var target: Vector2 = track.sample_at(focus)
+	camera.fov = 61
+	camera.position = world.v3(eye, track.height(preview_distance) + 13 + 2 * sin(orbit * 0.55))
+	camera.look_at(world.v3(target, track.height(focus) + 1.0))
+	world.weather(orbit, quality, camera.position)
+
+
 func _process(dt):
+	var cinematic := page == "drive" and intro and countdown > INTRO_END
+	fill_light.visible = page in ["home", "garage", "onboard"] or (cinematic and countdown <= 2)
 	notice_time -= dt
+	if page in ["home", "setup", "practice"]:
+		for rotor in world.pavilions.rotors:
+			rotor.rotation.z = orbit * 0.48
 	if ceremony:
 		ceremony.frame(camera, dt)
-		sound.update(0, false, false)
 		if ceremony.elapsed >= Ceremony.DURATION:
 			end_ceremony()
+	elif page in ["setup", "practice"]:
+		orbit += dt
+		flyover(dt)
 	elif not race:
 		orbit += dt
 		var show_flame: bool = page == "garage" and rows[cursor] == "氮气尾焰"
 		if world and world.karts.size() == 1:
 			world.karts[0].fire.visible = show_flame
-		if page == "garage":
-			world.karts[0].pose(0, 0, 0, 0, false, dt)
-		var angle := orbit * 0.44 if page == "garage" else 2.28 + sin(orbit * 0.52) * 0.32
+		if page in ["garage", "home"]:
+			world.karts[0].pose(0.18 * sin(orbit * 1.2), 0, 0, 0, false, dt)
+		var angle := orbit * 0.44 if page == "garage" else 2.38 + sin(orbit * 0.52) * 0.28
 		if show_flame:
 			angle = 0.84
 		camera.fov = 48
-		var center := Vector3(0, 0.05 if show_flame else 0.46, 9)
-		camera.position = center + Vector3(sin(angle) * 6.6, 2.1, cos(angle) * 6.6)
-		camera.look_at(center + Vector3(-cos(angle), 0, sin(angle)) * 1.98)
-		sound.update(0, false, false)
+		var center := Vector3(0, -0.14 if page == "garage" else 0.46, 9)
+		var radius := 8.6 if show_flame else (7.5 if page == "garage" else 6.15)
+		camera.position = center + Vector3(sin(angle) * radius, 2.8 if page == "garage" else 2.1, cos(angle) * radius)
+		camera.look_at(center + Vector3(-cos(angle), 0, sin(angle)) * (radius * 0.30))
 	elif page == "replay":
 		race.replay.play(world, dt)
 		var center: Vector3 = world.karts[watch].position
 		var yaw: float = -world.karts[watch].rotation.y
+		if race.replay.cut:
+			cam_angle = yaw
+			replay_offset = 0
+			race.replay.cut = false
 		cam_angle = lerp_angle(cam_angle, yaw, 1 - exp(-dt * 10))
 		var ahead := Vector3.FORWARD.rotated(Vector3.UP, -cam_angle)
 		var side := ahead.cross(Vector3.UP)
@@ -1185,14 +1251,16 @@ func _process(dt):
 				var delta: Vector3 = world.karts[i].position - center
 				var weight := 1.0 - smoothstep(2.5, 7.5, delta.length())
 				offset += delta.dot(side) * weight * 0.45
-			if race.replay.duration() - race.replay.times[0] > 5:
+			if race.replay.clip_index >= 0:
+				var clip: Dictionary = race.replay.clips[race.replay.clip_index]
+				finish = smoothstep(0, 1.8, 1.8 + race.replay.time - clip.end)
+			elif race.replay.duration() - race.replay.times[0] > 5:
 				finish = smoothstep(0, 1.8, 1.8 + race.replay.time - race.replay.duration())
 		replay_offset = lerpf(replay_offset, clampf(offset, -1.5, 1.5), 1 - exp(-dt * 4))
 		camera.position = center - ahead * (8.2 - finish * 6) + Vector3.UP * (4.1 - finish * 2.4)
 		camera.position += side * lerpf(replay_offset, 5.2, finish)
 		camera.look_at(center + side * replay_offset * (1 - finish) + ahead * (5.5 - finish * 5.0) + Vector3.UP * (0.5 + finish * 0.52))
 		camera.fov = 58
-		sound.update(0, false, false)
 	else:
 		var m := race.drivers[watch].car
 		var active := page == "drive" and countdown <= 0
@@ -1213,17 +1281,31 @@ func _process(dt):
 			shake = ahead.cross(Vector3.UP) * sin(impact * 94) * impact * 0.85
 			shake.y = sin(m.landing * 55) * m.landing * 0.4 + sin(impact * 73) * impact * 0.5
 		var rush := smoothstep(34, 60, m.speed) if cfg.fx else 0.0
+		var surge := 0.0
+		if cfg.fx:
+			surge = maxf(smoothstep(Motor.NITRO_TIME - 0.5, Motor.NITRO_TIME, m.nitro), smoothstep(0.26, 0.68, m.mini) * 0.55)
 		var side := ahead.cross(Vector3.UP).normalized()
-		camera.position = center - ahead * (7.55 + speed_ratio * 0.4 + rush * 0.58) + Vector3.UP * (3.98 - rush * 0.38) + shake
+		camera.position = center - ahead * (7.55 + speed_ratio * 0.4 + rush * 0.58 + 0.45 * surge) + Vector3.UP * (3.98 - rush * 0.38) + shake
 		camera.look_at(center + ahead * (5.85 + rush * 1.4) + side * m.slip * 1.25 + Vector3.UP * 0.50)
 		camera.fov = lerpf(
-			camera.fov, 58 + (speed_ratio * 6 + rush * 5 if cfg.fx else 0.0), 1 - exp(-dt * 6)
+			camera.fov, 58 + (speed_ratio * 6 + rush * 5 + 3.5 * surge if cfg.fx else 0.0), 1 - exp(-dt * 6)
 		)
-		if intro and countdown > 1.3 and not online.client and page == "drive":
-			var t := smoothstep(1.3, 3.0, countdown)
-			camera.position += (side * 6.1 + Vector3.UP * 3.5 + ahead * 5.6) * t
-			camera.look_at(center + ahead * (5.85 - 6.0 * t) + Vector3.UP * 0.5)
-		sound.update(speed_ratio, m.drift != 0, active)
+		if cinematic:
+			if countdown > 2:
+				var t := smoothstep(2, 3, countdown)
+				camera.fov = 55
+				camera.position = center - ahead * (12 + 16 * t) + side * (5 + 4 * t) + Vector3.UP * (12 + 14 * t)
+				camera.look_at(center + ahead * (3 + 14 * t))
+			else:
+				var t := smoothstep(INTRO_END, 2, countdown)
+				camera.fov = 44
+				camera.position = center + ahead * 3.4 + side * (1.2 + 1.6 * t) + Vector3.UP * 2.1
+				camera.look_at(center + Vector3.UP * 1.32)
+		if page == "drive":
+			var final_lap := active and not course and race.mode != Session.PRACTICE and race.drivers[watch].gates >= (race.goal - 1) * 4
+			sound.soundtrack(true, cfg.music, final_lap)
+			if active:
+				sound.update(dt, race.track, m)
 	if page in ["drive", "replay"]:
 		if cfg.quality == AUTO_QUALITY and not background and (countdown <= 0 if page == "drive" else not race.replay.paused):
 			sample_quality(dt)
@@ -1232,7 +1314,7 @@ func _process(dt):
 			if not kart.visible or not kart.name_tag:
 				continue
 			var distance := camera.position.distance_to(kart.position)
-			kart.name_tag.visible = kart != world.karts[watch] and distance > 2.6 and distance < 24
+			kart.name_tag.visible = countdown <= 0 and kart != world.karts[watch] and distance > 2.6 and distance < 24
 			if kart.name_tag.visible:
 				kart.name_tag.pixel_size = minf(0.006, distance * 0.0004)
 	hud.queue_redraw()

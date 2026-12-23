@@ -50,7 +50,7 @@ func run():
 	choose("确认退赛")
 	assert(game.page == "practice")
 	game.cfg.auto = true
-	for goal in [game.Academy.Drill.DOUBLE, game.Academy.Drill.CHAIN, game.Academy.Drill.JUMP]:
+	for goal in [game.Academy.Drill.DOUBLE, game.Academy.Drill.CHAIN, game.Academy.Drill.JUMP, game.Academy.Drill.DRAG]:
 		choose("训练目标")
 		assert(game.drill == goal)
 		choose("进入训练场")
@@ -69,6 +69,27 @@ func run():
 					break
 			Input.action_release("gas")
 			assert(game.drill_hits == 1 and car.spray == game.Motor.Spray.LAND)
+		elif goal == game.Academy.Drill.DRAG:
+			car.speed = 32
+			Input.action_press("gas")
+			Input.action_press("right")
+			Input.action_press("drift")
+			for i in 55:
+				if i == 10:
+					Input.action_release("right")
+				game._physics_process(STEP)
+			assert(car.drag_hold >= car.DRAG_TIME)
+			Input.action_release("drift")
+			Input.action_release("gas")
+			game._physics_process(STEP)
+			Input.action_press("gas")
+			game._physics_process(STEP)
+			Input.action_release("gas")
+			assert(game.drill_hits == 1 and car.spray == game.Motor.Spray.DRAG)
+			car.cut = true
+			car.mini_window = car.DRIFT_WINDOW
+			car.drag_hold = car.DRAG_TIME
+			assert("反打" in game.Academy.coach(goal, car, game.controls))
 		else:
 			car.speed = 26
 			Input.action_press("right")

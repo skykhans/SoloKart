@@ -38,8 +38,8 @@ const LEAD := [
 ]
 
 
-static func track(racing: bool) -> AudioStreamWAV:
-	var step := 4410 if racing else 6615
+static func track(racing: bool, final_lap := false) -> AudioStreamWAV:
+	var step := 3675 if final_lap else (4410 if racing else 6615)
 	var bytes := PackedByteArray()
 	bytes.resize(step * 64 * 2)
 	var rng := RandomNumberGenerator.new()
@@ -60,6 +60,12 @@ static func track(racing: bool) -> AudioStreamWAV:
 				value += noise * exp(-t * 26) * 0.36
 			if racing or beat % 2:
 				value += noise * exp(-t * 120) * 0.25
+			if final_lap:
+				var offbeat := t - step * 0.5 / RATE
+				if offbeat >= 0:
+					value += (0.24 * sin(TAU * root * 3 * offbeat) + noise * 0.16) * exp(-offbeat * 30)
+				if beat % 4 == 3:
+					value += noise * 0.25 * exp(-t * 45.0)
 			bytes.encode_s16(2 * (beat * step + i), int(value * gate * 17200))
 	var clip := AudioStreamWAV.new()
 	clip.format = AudioStreamWAV.FORMAT_16_BITS

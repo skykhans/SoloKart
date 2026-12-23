@@ -593,6 +593,7 @@ func settle(room: Room):
 		leave(id)
 		lobby(id, "观战结束")
 	var date := Time.get_date_string_from_system(true)
+	var final_state := room.snapshot()
 	for id in room.users:
 		if room.matched:
 			membership.erase(id)
@@ -606,7 +607,10 @@ func settle(room: Room):
 		var info := league.summary(id)
 		if room.ranked:
 			info.delta = delta if id == order[0][0] else -delta
-		var packet := ["finish", room.serial, order, info, winner, scores, room.rules(), not room.matched]
+		var stats = d.stats
+		info.race_stats = [d.fastest, stats.top_speed, stats.passes, stats.best_drift]
+		var packet := ["finish", room.serial, order, info, winner, scores, room.rules(), not room.matched,
+			final_state, stats.highlights(0, room.race.elapsed)]
 		reports[id] = {"packet": packet, "remaining": 60.0}
 		if online.has(id):
 			send(online[id], packet)

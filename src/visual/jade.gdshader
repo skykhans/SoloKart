@@ -19,7 +19,9 @@ void fragment() {
     if (UV.x > 0.9) {
         float angle = atan(local_pos.y, local_pos.z);
         float tread = angle * 34.0 + abs(local_pos.x) * 14.0;
-        float cut = smoothstep(0.66, 0.96, sin(tread)) / (1.0 + fwidth(tread));
+        float cut = smoothstep(0.52, 0.94, sin(tread)) / (1.0 + fwidth(tread));
+        float groove = abs(abs(local_pos.x) - 0.076);
+        cut += (1.0 - smoothstep(0.004, 0.012 + fwidth(local_pos.x), groove)) * 0.7;
         base *= 1.0 - cut * 0.42;
         SPECULAR = 0.24;
     } else if (UV.y > 0.4) {
@@ -33,7 +35,9 @@ void fragment() {
         float wave = p.x + 0.7*p.z + sin(p.y + sin(p.z)) + 0.3*sin(3.0*p.y + p.x);
         float vein = smoothstep(0.84, 1.0, sin(wave)) / (1.0 + fwidth(wave));
         base = mix(base, vec3(0.92, 1.0, 0.88), vein * 0.16 + rim * 0.23);
-        EMISSION = base * (0.09 + 0.23 * rim + 0.21 * fill);
+        vec3 reflection = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, n);
+        float edge = smoothstep(0.1, 0.42, reflection.y) * (1.0 - smoothstep(0.42, 0.64, reflection.y));
+        EMISSION = base * (0.07 + 0.22 * rim + 0.16 * fill) + vec3(0.11, 0.17, 0.16) * edge;
     } else if (UV.x < 0.45) {
         float strand = local_pos.x * 155.0 + 3.0*sin(local_pos.y*7.0 + local_pos.z*5.0);
         base *= 1.0 + 0.25*sin(strand) / (1.0 + fwidth(strand));

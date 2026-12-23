@@ -10,6 +10,7 @@ const FIELDS := [
 	"brake_load",
 	"drift",
 	"drift_age",
+	"drag_hold",
 	"charge",
 	"tanks",
 	"mini_window",
@@ -73,7 +74,7 @@ func rules() -> Dictionary:
 
 
 static func create_race(track, rule: int, goal: int, count: int) -> Session:
-	var session := Session.new(track, rule, goal, 0, count, 0, Motor.DEFAULTS)
+	var session := Session.new(track, rule, goal, 1, count, 0, Motor.DEFAULTS)
 	# Online drivers share one handling spec regardless of their seat or visual model.
 	for d in session.drivers:
 		d.car.model = 0
@@ -173,6 +174,9 @@ static func apply(r, values: PackedFloat32Array):
 		for field in FIELDS:
 			m.set(field, type_convert(values[offset], typeof(m.get(field))))
 			offset += 1
+		if r.elapsed > 0:
+			d.stats.sample(m, r.elapsed)
+			d.stats.sprays(m, r.elapsed)
 	r.sort_order()
 	if r.items:
 		for d in r.drivers:

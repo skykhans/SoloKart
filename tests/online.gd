@@ -20,7 +20,7 @@ func _initialize():
 	for invalid in [null, [0, 0, 0, 0], Vector4i(-1, 0, 0, 0), Vector4i(0, 8, 0, 0), Vector4i(0, 0, 2, 0), Vector4i(0, 0, 0, Profile.DRIVERS.size())]:
 		assert(not Server.valid_outfit(invalid))
 	var outdated := Client.new()
-	outdated.receive(1, ["challenge", "SK12-6", PackedByteArray()])
+	outdated.receive(1, ["challenge", "SK16-4", PackedByteArray()])
 	assert(outdated.error == "版本不匹配")
 	var different := Client.new()
 	different.receive(1, ["challenge", Client.PROTOCOL, PackedByteArray(), PackedByteArray([1])])

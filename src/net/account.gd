@@ -8,6 +8,7 @@ var endpoint := "http://127.0.0.1:29474"
 var username := ""
 var identity := ""
 var token := ""
+var offline := false
 var revision := 0
 var request := ""
 var status := ""
@@ -36,11 +37,10 @@ func _ready():
 		game.hud.add_child(field)
 		fields[label] = field
 	fields["账号服务"].text = endpoint
-	if OS.has_environment("SOLOKART_DEMO_PASSWORD"):
-		fields["账号服务"].text = "http://127.0.0.1:29475"
-		fields["账号"].text = "demo"
-		fields["密码"].text = OS.get_environment("SOLOKART_DEMO_PASSWORD")
-		activate("登录")
+
+
+func can_play() -> bool:
+	return offline or (not token.is_empty() and recovery_code.is_empty())
 
 
 func _process(dt):
@@ -72,6 +72,7 @@ func menu():
 		rows = ["账号服务", "账号", "密码"]
 		rows.append_array(["恢复码", "重置密码", "返回登录"] if recovering else ["登录", "注册账号", "忘记密码"])
 		if not recovering:
+			rows.push_front("单机试玩")
 			rows.append("退出游戏")
 	for k in fields:
 		fields[k].visible = k in rows
@@ -92,7 +93,7 @@ func hint() -> String:
 		return status
 	if token:
 		return "云端已同步   ·   存档版本 %d" % revision
-	return "重置后旧恢复码失效" if recovering else "登录后自动同步车手档案与比赛进度"
+	return "重置后旧恢复码失效" if recovering else "单机进度仅保存在本机，联机请登录账号"
 
 
 func activate(row: String):
@@ -102,6 +103,14 @@ func activate(row: String):
 		fields[row].grab_focus()
 		return
 	match row:
+		"单机试玩":
+			offline = true
+			status = ""
+			username = ""
+			game.profile.path = base_path.get_basename() + "_offline.cfg"
+			game.profile.load_data()
+			game.profile.refresh_quests()
+			enter_game()
 		"退出游戏": get_tree().quit()
 		"返回大厅": game.open("home")
 		"已保存恢复码":
@@ -198,8 +207,6 @@ func completed(result: int, code: int, _headers, bytes: PackedByteArray):
 		profile.saved.connect(sync)
 		game.profile = profile
 		game.cfg = profile.data
-		game.controls.configure(game.cfg.bindings, game.cfg.pad_bindings)
-		game.settings()
 		if recovery_code:
 			menu()
 		else:
@@ -207,11 +214,15 @@ func completed(result: int, code: int, _headers, bytes: PackedByteArray):
 
 
 func enter_game():
+	game.controls.configure(game.cfg.bindings, game.cfg.pad_bindings)
+	game.settings()
 	game.open("home" if game.cfg.onboarded else "onboard")
 
 
 func sign_out(message := ""):
-	game.profile.saved.disconnect(sync)
+	if not offline:
+		game.profile.saved.disconnect(sync)
+	offline = false
 	identity = ""
 	token = ""
 	dirty = false

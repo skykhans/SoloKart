@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Motor = preload("res://src/kart/motor.gd")
+const Planner = preload("res://src/race/planner.gd")
 const MODES := ["个人竞速", "个人道具", "组队竞速", "组队道具", "计时赛", "巡回杯", "自由训练"]
 const TRIAL := 4
 const CUP := 5
@@ -18,16 +19,14 @@ class Driver:
 	var laps := []
 	var finish := 0.0
 	var fastest := INF
-	var lane := 0.0
+	var ai: Planner
+	var stats := preload("res://src/race/stats.gd").new()
 	var protection := 0.0
 	var slow := 0.0
 	var shield := 0.0
 	var alert := 0.0
 	var unstable := 0.0
 	var stuck := 0.0
-	var decision := 0.0
-	var turn := 0.0
-	var drift := false
 	var inventory := []
 	var item_delay := 0.0
 	var gates := 0
@@ -106,10 +105,10 @@ func _init(course, rule: int, laps: int, difficulty: int, count: int, model: int
 		d.car.model = model if i == 0 else i % 3
 		if i == 0:
 			d.car.tune = tune
-		d.lane = 0 if count == 1 else (-3.0 if i % 2 == 0 else 3.0)
+		d.ai = Planner.new(i, 0.0 if count == 1 else (-3.0 if i % 2 == 0 else 3.0))
 		d.car.distance = -13 - floori(i / 2.0) * 6.0 - i % 2 * 1.5
 		d.car.recover(track)
-		d.car.pos = track.sample_at(d.car.distance, d.lane)
+		d.car.pos = track.sample_at(d.car.distance, d.ai.lane)
 		drivers.append(d)
 	order = drivers.duplicate()
 	if items:
@@ -203,6 +202,9 @@ func update_items(dt: float):
 			var pool: Array = [1, 2, 2, 5, 0] if order[0] == d else [0, 1, 2, 3, 4, 5]
 			if order.find(d) >= drivers.size() / 2.0:
 				pool = [0, 0, 1, 3, 3, 4, 5] if ahead(d) else [0, 0, 1]
+				# A second close-range pulse can block both slots while chasing the pack.
+				if 5 in d.inventory:
+					pool.erase(5)
 			d.inventory.append(pool[rng.randi_range(0, pool.size() - 1)])
 			d.pickup = 0.5
 			box.timer = 3.0
@@ -249,14 +251,14 @@ func choose_item(d: Driver, straight: bool):
 					score = 3
 			1:
 				if d.shield <= 0 and d.protection <= 0:
-					score = 10 if d.alert > 0 else (1 if d.inventory.size() == 2 else 0)
+					score = 10 if d.alert > 0 else (1 if d.inventory.size() == 2 and d.ai.style != Planner.Style.GUARD else 0)
 			2, 5:
 				for other in drivers:
 					if not enemy(d, other):
 						continue
 					var gap := d.car.distance - other.car.distance
 					if d.inventory[i] == 2 and gap > 0 and gap < 36:
-						score = 2
+						score = 6 if d.ai.style == Planner.Style.GUARD and gap < 16 else 2
 					elif d.inventory[i] == 5 and d.car.pos.distance_squared_to(other.car.pos) < 576:
 						score = 4
 			3, 4:
@@ -276,45 +278,18 @@ func choose_item(d: Driver, straight: bool):
 
 func drive_ai(d: Driver, dt: float):
 	var m = d.car
-	d.decision -= dt
-	if d.decision <= 0:
-		d.decision = [0.105, 0.068, 0.038][level]
-		var lane := sin(d.id * 4.6 + elapsed * 0.42) * 3.6
-		if items and d.inventory.size() < 2:
-			lane = snappedf(lane, 4)
-		for other in drivers:
-			var gap: float = other.car.distance - m.distance
-			if other.finish or gap <= 0 or gap > 15:
-				continue
-			var side := m.forward().cross(other.car.pos - m.pos)
-			if absf(side) < 2.7:
-				lane = clampf(d.lane + (-3.3 if side >= 0 else 3.3), -5, 5)
-		if items and traps and d.shield <= 0 and not m.airborne:
-			lane = avoid_traps(d, lane)
-		d.lane = move_toward(d.lane, lane, d.decision * 5.0)
-		var target: Vector2 = track.sample_at(m.distance + maxf(9, m.speed * 0.43), d.lane) - m.pos
-		var error := m.forward().angle_to(target)
-		d.turn = clampf(error / 0.14, -1.0, 1.0)
-		d.drift = (
-			(absf(error) > 0.21 or (d.drift and absf(error) > 0.07))
-			and m.speed > 25
-			and (level > 0 or absf(error) > 0.34)
-		)
-		if items and d.inventory.size() and d.item_delay <= 0:
-			choose_item(d, absf(error) < 0.19)
-	var limit: float = [34.5, 40.5, 46.0][level] - d.id * 0.18
-	var gas: bool = m.speed < limit and (m.mini_window == 0 or not m.throttle_last)
-	if elapsed < d.id * 0.065:
+	var ai := d.ai
+	ai.decision -= dt
+	if ai.decision <= 0:
+		ai.plan(self, d)
+	var limit: float = [34.5, 40.5, 46.0][level] - d.id * 0.10
+	var gas: bool = m.speed < limit
+	if m.mini_window or (m.follow_up and ai.style == Planner.Style.TECH):
+		gas = not m.throttle_last and (m.mini_window > 0 or m.follow_up <= m.DOUBLE_WINDOW)
+	if elapsed < d.id * 0.065 or ai.brake:
 		gas = false
-	m.tick(
-		dt,
-		track,
-		d.turn * (0.58 if d.unstable > 0 else 1.0),
-		gas,
-		false,
-		d.drift,
-		level > 0 and m.tanks > 0 and not d.drift and absf(d.turn) < 0.5
-	)
+	m.tick(dt, track, ai.turn * (0.58 if d.unstable > 0 else 1.0), gas, ai.brake, ai.drift,
+		ai.boost and m.tanks > 0 and not m.nitro)
 	d.stuck = d.stuck + dt if m.speed < 4 or m.forward().dot(track.tangent(m.distance)) < 0 else 0.0
 	if d.stuck > 1.65:
 		d.recover(track)
@@ -339,9 +314,14 @@ func _apply_separation(d: Driver, n: Vector2, dist: float, impulse: float):
 	if impulse >= 2.0 and not d.car.bump:
 		d.car.bump = 0.16
 		d.car.bump_angle = d.car.forward().angle_to(-n) - d.car.slip
-	d.car.speed += impulse * n.dot(d.car.forward())
-	var center: Vector2 = track.sample_at(d.car.distance)
-	d.car.pos = center + (d.car.pos + n * dist * 0.51 - center).limit_length(track.WIDTH - 1.16)
+	var forward := d.car.forward()
+	var side := forward.cross(n)
+	# Resolve longitudinal momentum and cap the heading change from a side impact.
+	d.car.speed += impulse * n.dot(forward)
+	if d.car.speed > 8 and not d.car.airborne:
+		d.car.travel += clampf(impulse * side / d.car.speed, -0.115, 0.115)
+	d.car.pos += n * dist * 0.51
+	d.car.pos -= track.wall_excess(d.car.pos, d.car.distance)
 
 
 func progress(d: Driver, previous: float, dt: float):
@@ -442,6 +422,14 @@ func tick(
 			if d.slow > 0:
 				m.speed = minf(m.speed, 24)
 		progress(d, previous, dt)
+		if not controls and (replay or not auto_drive):
+			if drivers.size() > 1:
+				d.stats.sample(m, elapsed)
+			d.stats.sprays(m, elapsed)
+	for i in maxi(controls.size(), int(replay != null)):
+		var d := drivers[i]
+		if not d.finish or d.finish > elapsed - dt:
+			d.stats.record(self, d)
 	for i in drivers.size():
 		for j in range(i):
 			separate(drivers[i], drivers[j])

@@ -29,7 +29,7 @@ func make_game():
 	game = Main.instantiate()
 	game.profile.path = test_path
 	root.add_child(game)
-	preload("res://tests/auth_server.gd").setup(game)
+	choose("单机试玩")
 	game.set_physics_process(false)
 
 
@@ -81,13 +81,18 @@ func check_cup_scores():
 func run():
 	make_game()
 	await process_frame
-	check(game.page == "home" and game.hud.buttons.size() == 10, "home")
-	game.open("onboard")
+	check(game.page == "onboard" and not game.account.token, "offline onboarding")
 	await process_frame
 	check(game.hud.buttons[0].encloses(game.nick_field.get_rect()), "nickname field inside button")
 	game.adjust("选择车手", -1)
 	check(game.cfg.driver == 4 and game.profile.valid_profile(game.cfg), "free starter")
 	choose("完成创建")
+	await process_frame
+	check(game.page == "home" and game.hud.buttons.size() == 10, "home")
+	choose("联机登录")
+	check(game.page == "account" and game.profile.path == test_path and not game.account.can_play(), "account isolation")
+	choose("单机试玩")
+	check(game.page == "home" and game.cfg.driver == 4 and not game.account.request, "offline reload")
 	for menu in ["操作指南", "车手档案", "驾驶调校", "系统设置", "车库与涂装"]:
 		choose(menu)
 		await process_frame
@@ -179,8 +184,9 @@ func run():
 	choose("购买并装备")
 	choose("确认购买")
 	check(game.cfg.coins == before - 120 and game.cfg.paint == 4, "purchase")
+	var offline_path: String = game.profile.path
 	game.free()
 	DirAccess.remove_absolute(ghost_path)
-	DirAccess.remove_absolute(test_path)
+	DirAccess.remove_absolute(offline_path)
 	print("FLOW ", "FAIL" if failed else "PASS")
 	quit(int(failed))

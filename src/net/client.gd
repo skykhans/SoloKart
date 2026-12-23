@@ -235,6 +235,11 @@ func receive(id: int, msg: Array):
 			info = msg[3]
 			winner = msg[4]
 			scores = msg[5]
+			if race and race.replay:
+				Room.apply(race, msg[8])
+				race.done = true
+				race.replay.capture(race)
+				race.replay.set_clips(msg[9])
 			state = "podium"
 
 

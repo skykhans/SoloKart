@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D aggregate : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform int route;
 uniform float wet;
 uniform float snow;
 void fragment() {
@@ -23,6 +24,21 @@ void fragment() {
     ALBEDO = mix(COLOR.rgb,vec3(0.64,0.51,0.27),gold)*shade;
     ROUGHNESS = 0.79;
     SPECULAR = 0.15;
+    if (route == 1 && abs(UV.x) < 7.95) {
+        float plank = fract(UV.y * 1.75);
+        float fibers = texture(aggregate, UV * vec2(0.031, 0.72)).r;
+        float joint = smoothstep(0.0, 0.04 + aa, min(plank, 1.0 - plank) + aa * 0.48);
+        ALBEDO = vec3(0.64, 0.40, 0.24) * (0.72 + 0.32 * fibers + 0.14 * value) * (0.62 + 0.38 * joint);
+    } else if (route == 2 || route == 5) {
+        float vein = abs(sin(UV.x * 1.7 + 2.7 * moss + UV.y * 0.37));
+        float frost = 1.0 - smoothstep(0.02, 0.085 + aa, vein + aa);
+        ALBEDO *= route == 2 ? vec3(0.79, 0.98, 1.08) : vec3(0.63, 0.79, 1.02);
+        EMISSION = vec3(0.08, 0.17, 0.24) * frost * smoothstep(2.0, 7.0, abs(UV.x));
+        ROUGHNESS = 0.39;
+    } else if (route == 4) {
+        float line = abs(abs(UV.x) - 6.8 + 0.14 * sin(UV.y * 1.4));
+        EMISSION = vec3(0.78, 0.54, 0.16) * (1.0 - smoothstep(0.04, 0.095 + aa, line + aa));
+    }
     if (wet > 0.0) {
         float ripples = texture(aggregate, UV * vec2(0.003, 0.006)).r;
         float pool = wet * smoothstep(0.15, 0.84, ripples * 0.7 + moss * 0.3) * grout;

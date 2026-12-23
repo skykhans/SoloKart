@@ -102,8 +102,53 @@ func boost_timing(track):
 	verify(late.sprayed and not late.perfect, "late release still earns normal spray")
 
 
+func shortcut_contacts():
+	for route in Circuit.NAMES.size():
+		for reverse in [false, true]:
+			var track := Circuit.new(route, reverse)
+			var race := Session.new(track, 0, 1, 1, 2, 0, Motor.DEFAULTS)
+			var s: float = track.shortcut.pad
+			var outward: Vector2 = track.tangent(s).rotated(PI / 2) * track.shortcut.side
+			var center := track.sample_at(s)
+			for d in race.drivers:
+				d.car.distance = s
+				d.car.recover(track)
+				d.car.pos = center + outward * (11 + d.id)
+			race.separate(race.drivers[0], race.drivers[1])
+			for d in race.drivers:
+				verify((d.car.pos - center).dot(outward) > track.WIDTH, "contact stays in shortcut")
+			verify(track.wall_excess(center + outward * 19, s).length() > 2, "outer barrier")
+
+
+func race_lines(track):
+	var race := Session.new(track, 0, 1, 2, 2, 0, Motor.DEFAULTS)
+	var a := race.drivers[0]
+	var b := race.drivers[1]
+	a.car.distance = track.shortcut.start - 55
+	a.car.recover(track)
+	a.car.speed = 38
+	for i in 480:
+		race.drive_ai(a, DT)
+		if a.car.distance > track.shortcut.pad:
+			break
+	verify(a.car.pad > 0, "expert takes shortcut pad")
+	a.car.distance = 0
+	a.car.recover(track)
+	b.car.distance = 0
+	b.car.recover(track)
+	a.car.speed = 40
+	a.car.travel = 0
+	b.car.pos = a.car.pos + Vector2(2, 0)
+	b.car.travel = -0.6
+	b.car.speed = 35
+	race.separate(a, b)
+	verify(a.car.travel < 0 and a.car.travel >= -0.115 and a.car.bump > 0, "bounded flank impact")
+
+
 func _initialize():
+	shortcut_contacts()
 	var flat := Circuit.new(0)
+	race_lines(flat)
 	handling(flat)
 	boost_timing(flat)
 	var angles := []
@@ -178,6 +223,7 @@ func _initialize():
 	pilot.spray = Motor.Spray.CUT
 	pilot.follow_up = 0.25
 	pilot.pedal_buffer = 0.05
+	pilot.drag_hold = 0.125
 	pilot.brake_load = 0.75
 	pilot.perfect = true
 	pilot.tanks = 1
@@ -185,7 +231,7 @@ func _initialize():
 	var mirror := remote.drivers[0].car
 	verify(mirror.automatic and mirror.spray == Motor.Spray.CUT and mirror.follow_up == 0.25, "spray sync")
 	verify(is_equal_approx(mirror.pedal_buffer, 0.05), "pedal buffer sync")
-	verify(mirror.brake_load == 0.75 and mirror.perfect, "brake and perfect spray sync")
+	verify(mirror.drag_hold == 0.125 and mirror.brake_load == 0.75 and mirror.perfect, "brake and perfect spray sync")
 	var client := Client.new()
 	client.race = remote
 	client.pending_inputs = [[2, 0.25, 0], [3, 0.25, 9], [4, -0.5, 1]]
@@ -225,7 +271,7 @@ func _initialize():
 		a.car.tick(DT, ridge, 0, false, false, false, false)
 		var launch_speed := a.car.speed
 		a.car.tick(DT, ridge, 0, true, false, false, false)
-		verify(a.car.spray == Motor.Spray.AIR and a.car.speed > launch_speed, "air spray")
+		verify(a.car.spray == Motor.Spray.AIR and a.car.perfect and a.car.speed > launch_speed, "air spray")
 		var peak := 0.0
 		for i in 200:
 			if not a.car.airborne:
@@ -246,7 +292,7 @@ func _initialize():
 		if lap == 0:
 			verify(a.car.wall > 0 and not a.car.sprayed, "wall cancels landing spray")
 		else:
-			verify(a.car.sprayed and a.car.spray == Motor.Spray.LAND, "landing spray")
+			verify(a.car.sprayed and a.car.spray == Motor.Spray.LAND and a.car.perfect, "landing spray")
 		print("Lap ", lap + 1, " clearance ", peak)
 	a.inventory = [0, 1]
 	a.alert = 0.3

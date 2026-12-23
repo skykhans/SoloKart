@@ -21,6 +21,8 @@ var precipitation: MultiMeshInstance3D
 var low_quality := false
 var shadow_quality := -1
 var scenery := StandardMaterial3D.new()
+const RAILS := ["486f60", "8d4132", "5779a1", "854358", "937045", "293e71"]
+const CAPS := ["adc4a0", "e7a364", "cfe7fc", "efbaba", "f5df99", "8fe3ec"]
 
 
 func set_shadows(quality: int):
@@ -42,9 +44,9 @@ func build(course):
 	var sky := ShaderMaterial.new()
 	sky.shader = preload("res://src/visual/peaks.gdshader")
 	sky.set_shader_parameter("mountains", preload("res://assets/world/clouds.png"))
-	tone = Color(["fffaf3", "ffc1a2", "97b8eb", "ffdfdf", "ffefbe", "93c7de"][track.index])
+	tone = Color(["fffaf3", "ffc1a2", "97b8eb", "ffdfdf", "ffefbe", "86a5da"][track.index])
 	sky.set_shader_parameter("tint", tone)
-	sky.set_shader_parameter("aurora", track.index == 2)
+	sky.set_shader_parameter("route", track.index)
 	sun.light_color = tone
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
@@ -58,7 +60,7 @@ func build(course):
 	env.fog_sky_affect = 0.0
 	world.environment = env
 	add_child(world)
-	sun.rotation_degrees = Vector3(-48, -38, 0)
+	sun.rotation_degrees = Vector3(-48, [-38, 63, -65, 36, -25, 72][track.index], 0)
 	daylight = [0.39, 0.37, 0.24, 0.35, 0.43, 0.28][track.index]
 	sun.light_energy = daylight
 	sun.shadow_blur = 1.6
@@ -122,6 +124,8 @@ func weather(seconds: float, quality: int, eye := Vector3.ZERO):
 	weather_step = step
 	low_quality = quality == 0
 	var night := 0.5 - 0.5 * cos(seconds * TAU / 150)
+	if track.index == 5:
+		night = 0.72 + night * 0.28
 	var sunset := sin(night * PI)
 	var light := tone.lerp(Color("ffb480"), sunset * 0.48).lerp(Color("607bcc"), night * 0.84)
 	var flash := 0.0
@@ -190,7 +194,7 @@ func build_road():
 		var j: int = (i + 1) % track.points.size()
 		var b: Vector2 = track.points[j]
 		var edges := [-9.3, -8.15, -7.95, 7.95, 8.15, 9.3]
-		var curb := "62857b" if i % 4 < 2 else "739184"
+		var curb: String = RAILS[track.index] if i % 4 < 2 else CAPS[track.index]
 		var colors := [curb, GOLD, ["91948d", "ac9582", "909fa7", "bca69f", "c0b280", "859cb0"][track.index], GOLD, curb]
 		for k in 5:
 			st.set_color(Color(colors[k]))
@@ -233,14 +237,16 @@ func build_road():
 				track.sample_at(s + track.step, side * rail_offset)
 			)
 			part(v3(pt, y + 0.08), Vector3(0.85, 0.48, length + 0.09), "65776d", "box", rot)
-			part(v3(pt, y + 0.89), Vector3(0.36, 0.23, length + 0.13), "84958c", "box", rot)
+			part(v3(pt, y + 0.89), Vector3(0.36, 0.23, length + 0.13), RAILS[track.index], "box", rot)
 			part(v3(pt, y + 0.56), Vector3(0.2, 0.43, length + 0.04), "536459", "box", rot)
 			part(v3(pt, y + 0.82), Vector3(0.395, 0.051, length), "bca77b", "box", rot)
 			part(v3(pt, y + 0.55), Vector3(0.255, 0.29, 0.29), "8d9b90", "box", rot + Vector3(PI / 4, 0, 0))
 			if i % 2 == 0:
 				part(v3(pt, y + 0.76), Vector3(0.52, 1.43, 0.52), "76867e", "box", rot)
 				part(v3(pt, y + 1.36), Vector3(0.61, 0.08, 0.61), GOLD, "box", rot)
-				part(v3(pt, y + 1.55), Vector3(0.64, 0.21, 0.64), "9daaa2", "box", rot)
+				part(v3(pt, y + 1.55), Vector3(0.64, 0.21, 0.64), CAPS[track.index], "box", rot)
+			if i % 12 == (0 if side > 0 else 6) and not track.in_shortcut(mid) and not near_tower(mid, side):
+				pavilions.roadside(self, track.index, v3(pt, y), seg_basis, side, i / 6)
 			if i % 16 == 0 and not near_tower(mid, side):
 				var pole: Vector3 = v3(pt, y) + seg_basis.x * side * 0.54
 				part(pole + Vector3.UP * 3, Vector3(0.09, 6, 0.09), "643b25")
@@ -270,7 +276,7 @@ func build_road():
 						var loc := (
 							v3(pt, y + 1.75 + h * 0.35) + seg_basis * Vector3(-side * 0.15, 0, z)
 						)
-						part(loc, Vector3(0.09, 1, 0.32), GOLD, "box", rot + Vector3(-0.68 * h, 0, 0))
+						part(loc, Vector3(0.09, 1, 0.32), GOLD, "box", rot + Vector3(0.68 * h, 0, 0))
 	flush_scenery(false)
 	var road := MeshInstance3D.new()
 	road.mesh = st.commit()
@@ -287,6 +293,7 @@ func build_road():
 		aggregate = ImageTexture.create_from_image(grain)
 	road_mat.shader = preload("res://src/visual/flagstone.gdshader")
 	road_mat.set_shader_parameter("aggregate", aggregate)
+	road_mat.set_shader_parameter("route", track.index)
 	road.material_override = road_mat
 	add_child(road)
 	for x in 24:

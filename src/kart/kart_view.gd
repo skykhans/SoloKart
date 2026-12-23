@@ -66,7 +66,6 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 			streak.explosiveness = 0
 			streak.amount = 10
 			streak.lifetime = 0.19
-			streak.material_override = material("ffba42")
 			embers.append(streak)
 	combine(yoke, "steering", [], finish)
 	for i in wheels.size():
@@ -124,7 +123,7 @@ func set_shadows(quality: int):
 			part(Vector3(0, 1.2, 0.18), Vector3(1.1, 1.65, 1.05), DARK, "ball", Vector3.ZERO, self)
 		proxy = combine(self, "kart_shadow", [shield])
 		proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-	elif quality == 0:
+	if quality >= 0:
 		if not contact_mesh:
 			var fade := GradientTexture2D.new()
 			fade.fill = GradientTexture2D.FILL_RADIAL
@@ -142,6 +141,7 @@ func set_shadows(quality: int):
 		contact = MeshInstance3D.new()
 		contact.mesh = contact_mesh
 		contact.position.y = 0.055
+		contact.transparency = 0.0 if quality == 0 else 0.44
 		contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(contact)
 
@@ -237,6 +237,18 @@ func build_shell(model: int, paint: String):
 		)
 	var wing_height: float = MODELS[model].wing_height
 	for side in [-1, 1]:
+		# Swept wheel arches, inset intake and a fine gold edge on each side pod.
+		var rake := Vector3(-0.09, -side * 0.08, side * 0.18)
+		var pod := Vector3(side * 0.91, 0.59, -0.04)
+		part(pod, Vector3(0.53, 0.34, 1.37), GOLD, "ball", rake, chassis)
+		part(pod + Vector3.UP * 0.035, Vector3(0.50, 0.34, 1.33), paint, "ball", rake, chassis)
+		part(pod + Vector3(side * 0.12, 0.15, 0), Vector3(0.14, 0.047, 0.68), DARK, "ball", rake, chassis)
+		for axle in [-1, 1]:
+			var arch := Vector3(side * 0.90, 0.84, axle * 0.94)
+			var lean := Vector3(axle * 0.11, 0, side * 0.08)
+			part(arch, Vector3(0.62, 0.09, 0.81), GOLD, "ball", lean, chassis)
+			part(arch + Vector3.UP * 0.035, Vector3(0.59, 0.115, 0.78), paint, "ball", lean, chassis)
+			part(arch + Vector3.UP * 0.086, Vector3(0.09, 0.023, 0.58), ICE, "ball", lean, chassis)
 		var lamp := Vector3(side * 0.516, 0.473, -1.495)
 		var tilt := Vector3(-0.34, -side * 0.14, side * 0.25)
 		part(lamp, Vector3(0.52, 0.22, 0.39), GOLD, "ball", tilt, chassis)
@@ -302,6 +314,10 @@ func build_shell(model: int, paint: String):
 			Vector3(PI / 2, 0, 0),
 			chassis
 		)
+		for i in 6:
+			var a := TAU * i / 6
+			var vent := Vector3(0.55 * side + 0.113 * sin(a), 0.4 + 0.113 * cos(a), 1.654)
+			part(vent, Vector3(0.041, 0.036, 0.018), ICE, "box", Vector3(0, 0, -a), chassis)
 		if not assemblies.has("boost"):
 			part(
 				Vector3(0.55 * side, 0.4, 1.0),
@@ -467,10 +483,13 @@ func build_wheel(side: int, axle: int, model: int):
 			axis,
 			wheel
 		)
-	for i in 16:
-		var angle := TAU * i / 16
+	var spokes: int = [10, 6, 8][model]
+	for i in spokes:
+		var angle := TAU * i / spokes
 		var spoke := Vector3(side * 0.28, 0.232, 0).rotated(Vector3.RIGHT, angle)
-		part(spoke, Vector3(0.018, 0.14, 0.018), GOLD, "box", Vector3(angle, 0, 0), wheel)
+		part(spoke, Vector3(0.032, 0.155, 0.045), GOLD, "box", Vector3(angle + side * 0.26, 0, 0), wheel)
+		var bolt := Vector3(side * 0.296, 0.141, 0).rotated(Vector3.RIGHT, angle)
+		part(bolt, Vector3.ONE * 0.035, ICE, "box", Vector3(angle, 0, 0), wheel)
 
 
 func make_shape(kind: String) -> PrimitiveMesh:
@@ -586,10 +605,12 @@ func particles(origin: Vector3, impact: bool) -> GPUParticles3D:
 	return puff
 
 
-func tire_fx(sliding: bool, charged: bool, active: bool):
+func tire_fx(sliding: bool, charged: bool, active: bool, optimal := false):
 	for i in smoke.size():
 		smoke[i].emitting = sliding and not low_quality
 		embers[i].emitting = sliding and charged and not low_quality
+		if embers[i].emitting:
+			embers[i].material_override = material("64ffe9" if optimal else "ffba42")
 		smoke[i].speed_scale = 1 if active else 0
 		embers[i].speed_scale = 1 if active else 0
 
@@ -598,7 +619,7 @@ func drive(m, dt: float, active: bool, side: float, slow := false, unstable := f
 	if contact:
 		contact.visible = not m.airborne
 	fire.visible = active and (m.nitro > 0 or m.mini > 0 or m.pad > 0)
-	tire_fx(active and m.drift != 0 and not m.airborne, m.drift_age >= 0.23, active)
+	tire_fx(active and m.drift != 0 and not m.airborne, m.drift_age >= 0.23, active, m.drift_quality() >= 0.8)
 	sparks.speed_scale = 1 if active else 0
 	if not active:
 		return
@@ -633,7 +654,7 @@ func drive(m, dt: float, active: bool, side: float, slow := false, unstable := f
 			rig.trigger_hit()
 	previous_hit = hit
 	pose(m.steer, m.speed, m.slip, m.landing, m.nitro > 0, dt)
-	if m.mini and m.spray in [m.Spray.DOUBLE, m.Spray.CHAIN, m.Spray.LAND]:
+	if m.mini and m.spray in [m.Spray.DOUBLE, m.Spray.CHAIN, m.Spray.LAND, m.Spray.DRAG]:
 		fire.scale.z += 0.42 * smoothstep(0.0, 0.5, m.mini)
 
 
@@ -648,7 +669,7 @@ func pose(steer: float, speed: float, slip: float, landing: float, nitro: bool, 
 		yoke.rotation.z = -steer * 0.64
 	if landing > 0 or last_landing > 0:
 		last_landing = landing
-		compression = sin(PI * landing / 0.22) * 0.12
+		compression = sin(PI * landing / 0.22) * (0.12 - 0.055 * sin(TAU * landing / 0.22))
 		chassis.position.y = -compression
 	var acceleration := clampf((speed - last_speed) / dt, -35, 35) if dt > 0 else 0.0
 	last_speed = speed

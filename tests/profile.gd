@@ -28,7 +28,7 @@ func _initialize():
 	p = read_profile()
 	assert(p.data.coins == 200 and p.data.career == 2)
 	assert(p.data.owned_drivers == [0, 1, 3, 4])
-	var old_key := p.key().replace(Profile.Motor.PHYSICS_VERSION, "physics4")
+	var old_key := p.key().replace(Profile.Motor.PHYSICS_VERSION, "physics5")
 	p.cfg.set_value("times", old_key, 98.0)
 	assert(p.best() == 0 and not old_key in p.ghost_path())
 	p.data.driver = 4
@@ -42,6 +42,17 @@ func _initialize():
 	p = read_profile()
 	assert(p.cfg.get_value("meta", "version") == Profile.VERSION)
 	assert(p.cloud_data().times[old_key] == 98.0 and p.best() == 120.5)
+	p.cfg.set_value("meta", "version", 4)
+	for key in ["angle_hud", "streak_hud"]:
+		p.cfg.erase_section_key("profile", key)
+	assert(p.cfg.save(path) == OK)
+	p = read_profile()
+	assert(not p.read_only and not p.data.angle_hud and not p.data.streak_hud)
+	p.data.angle_hud = true
+	p.data.streak_hud = true
+	p.save()
+	p = read_profile()
+	assert(p.data.angle_hud and p.data.streak_hud)
 	p.cfg.set_value("meta", "version", 3)
 	p.cfg.erase_section_key("profile", "deadzone")
 	assert(p.cfg.save(path) == OK)
