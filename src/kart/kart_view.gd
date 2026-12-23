@@ -49,10 +49,10 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 	build_shell(model, paint)
 	build_aero(model, paint)
 	build_yoke()
-	var scene := load(DriverRig.driver_path(driver)) as PackedScene
+	var scene := DriverRig.instantiate_model(DriverRig.driver_path(driver))
 	rig = DriverRig.new()
 	chassis.add_child(rig)
-	rig.setup_from_scene(scene.instantiate(), driver, helmet, paint, ghost)
+	rig.setup_from_scene(scene, driver, helmet, paint, ghost)
 	for side in [-1, 1]:
 		for axle in [-1, 1]:
 			build_wheel(side, axle, model)

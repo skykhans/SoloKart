@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ko1rakh4ajkr"
-path="res://.godot/imported/sword.png-e5f2b45d61099888890fb1f18d6b4c70.ctex"
+uid="uid://f66yqotcbv6s"
+path="res://.godot/imported/panels.png-bc3425372da39bd8c14f553ea4c354b6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/sword.png"
-dest_files=["res://.godot/imported/sword.png-e5f2b45d61099888890fb1f18d6b4c70.ctex"]
+source_file="res://assets/ui/panels.png"
+dest_files=["res://.godot/imported/panels.png-bc3425372da39bd8c14f553ea4c354b6.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

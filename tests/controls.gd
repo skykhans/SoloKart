@@ -29,6 +29,14 @@ func joy(button: JoyButton, pressed: bool):
 	Input.flush_buffered_events()
 
 
+func click(point: Vector2, button := MOUSE_BUTTON_LEFT):
+	var event := InputEventMouseButton.new()
+	event.position = game.hud.get_global_transform() * point
+	event.button_index = button
+	event.pressed = true
+	game._input(event)
+
+
 func run():
 	var path := "res://.godot/controls_%d.cfg" % OS.get_process_id()
 	game = Main.instantiate()
@@ -58,7 +66,43 @@ func run():
 	for i in 3:
 		await process_frame
 	assert(draws[0] == 0, "idle lobby should retain its HUD")
+	click(game.hud.COURSE_CARD.get_center())
+	assert(game.page == "setup" and game.rows[game.cursor] == "赛道" and not game.hud.mouse_mode)
+	await process_frame
+	var marker: Vector2 = game.hud.track_marker.position
+	draws[0] = 0
+	for i in 3:
+		await process_frame
+	assert(draws[0] == 0 and game.hud.track_marker.position != marker)
 	game.hud.draw.disconnect(count_draw)
+	var track_button: Rect2 = game.hud.buttons[game.cursor]
+	click(track_button.get_center())
+	assert(game.cfg.route == 1 and game.world.track.index == 1)
+	click(Vector2(track_button.end.x - game.hud.LEFT_ARROW, track_button.get_center().y))
+	assert(game.cfg.route == 0 and game.world.track.index == 0)
+	click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	assert(game.page == "home" and game.rows[game.cursor] == "赛事设置")
+	choose("车库与涂装")
+	choose("赛车")
+	choose("氮气尾焰")
+	assert(game.model_sel == 1 and game.flame_sel == 1)
+	game.back()
+	assert(game.cfg.model == 0 and game.cfg.flame == 0)
+	choose("车库与涂装")
+	assert(game.model_sel == 0 and game.flame_sel == 0)
+	game.cfg.coins = 120
+	click(game.hud.paint_center(4))
+	choose("购买并装备")
+	assert(game.page == "buy")
+	choose("取消")
+	assert(game.paint == 4 and game.cfg.paint == 0 and game.cfg.coins == 120)
+	assert(game.rows[game.cursor] == "购买并装备")
+	click(game.hud.paint_center(1))
+	choose("赛车")
+	choose("氮气尾焰")
+	choose("保存并装备")
+	assert(game.cfg.paint == 1 and game.cfg.model == 1 and game.cfg.flame == 1)
+	game.back()
 	choose("系统设置")
 	var first_fade: Tween = game.menu_fade
 	choose("画面设置")
@@ -81,12 +125,25 @@ func run():
 	choose("帧率上限")
 	assert(game.value("帧率上限") == "144" and Engine.max_fps == 60)
 	assert(game.hud.buttons.back().end.y < 666)
+	game.back()
+	assert(game.page == "settings" and game.rows[game.cursor] == "画面设置")
 	choose("显示辅助")
 	assert(game.page == "display")
 	game.back()
-	assert(game.page == "video")
-	game.back()
+	assert(game.page == "settings" and game.rows[game.cursor] == "显示辅助")
+	choose("声音设置")
+	assert("音量" in game.rows and "音乐" in game.rows)
+	choose("返回设置")
 	choose("操作设置")
+	game.cursor = game.rows.find("自动油门")
+	for i in 2:
+		joy(JOY_BUTTON_DPAD_RIGHT, true)
+		joy(JOY_BUTTON_DPAD_RIGHT, false)
+		assert(game.cfg.auto)
+	for i in 2:
+		key(KEY_LEFT)
+		key(KEY_LEFT, false)
+		assert(not game.cfg.auto)
 	choose("手柄灵敏度")
 	choose("摇杆死区")
 	assert(game.value("摇杆死区") == "18%")
@@ -99,6 +156,9 @@ func run():
 	assert(game.controls.stick_turn(0.6, 5, 18) < game.controls.stick_turn(0.6, 15, 18))
 	choose("按键设置")
 	await process_frame
+	choose("油门")
+	click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	assert(game.page == "bindings" and game.controls.waiting == -1)
 	choose("油门")
 	key(KEY_Q)
 	key(KEY_Q, false)

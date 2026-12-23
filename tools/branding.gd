@@ -33,10 +33,11 @@ func _initialize():
 		return
 	splash.convert(Image.FORMAT_RGBA8)
 	splash.resize(1920, 1080, Image.INTERPOLATE_LANCZOS)
-	var icon := Image.new()
-	if icon.load_png_from_buffer(FileAccess.get_file_as_bytes("res://tools/sword.png")):
+	var seals := Image.new()
+	if seals.load_png_from_buffer(FileAccess.get_file_as_bytes("res://assets/ui/seals.png")):
 		quit(1)
 		return
+	var icon := seals.get_region(Rect2i(0,414,418,414))
 	icon.resize(256, 256, Image.INTERPOLATE_LANCZOS)
 	var logo := Image.new()
 	if logo.load_png_from_buffer(FileAccess.get_file_as_bytes(base + "logo.png")) or icon.save_png(base + "icon.png"):

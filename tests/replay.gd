@@ -23,11 +23,7 @@ func check_stats():
 	var d := race.drivers[0]
 	var rival := race.drivers[1].car
 	var m := d.car
-	m.distance = 20
-	d.stats.sample(m, 1)
 	m.distance = 60
-	d.stats.sample(m, 2)
-	assert(d.stats.gap(40, 3) == 1.5 and is_inf(d.stats.gap(10, 3)))
 	m.speed = 50
 	m.mini = 0.5
 	d.stats.sprays(m, 1)

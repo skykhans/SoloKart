@@ -1,8 +1,5 @@
 extends RefCounted
 
-# Interpolate the leader's first passage at the trailing car's exact race distance.
-var distances := PackedFloat64Array()
-var times := PackedFloat64Array()
 var top_speed := 0.0
 var best_drift := 0.0
 var passes := 0
@@ -13,12 +10,6 @@ var behind := 0
 var moments := []
 
 
-func sample(m, elapsed: float):
-	if distances.is_empty() or m.distance > distances[-1]:
-		distances.append(m.distance)
-		times.append(elapsed)
-
-
 func sprays(m, elapsed: float):
 	if m.mini > last_mini and m.spray not in [m.Spray.START, m.Spray.PERFECT_START]:
 		streak = streak + 1 if elapsed - last_spray <= 1.5 else 1
@@ -26,16 +17,6 @@ func sprays(m, elapsed: float):
 	elif elapsed - last_spray > 1.5:
 		streak = 0
 	last_mini = m.mini
-
-
-func gap(distance: float, elapsed: float) -> float:
-	var i := distances.bsearch(distance)
-	if i == 0 and times.size() and distance == distances[0]:
-		return elapsed - times[0]
-	if i == 0 or i >= times.size():
-		return INF
-	var part := inverse_lerp(distances[i - 1], distances[i], distance)
-	return maxf(0, elapsed - lerpf(times[i - 1], times[i], part))
 
 
 func record(race, driver):

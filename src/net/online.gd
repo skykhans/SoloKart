@@ -29,6 +29,11 @@ const ACTIONS := {
 var client: Client
 var field := LineEdit.new()
 var host := "127.0.0.1"
+const PARENT := {
+	"modes": "lobby", "board": "lobby", "social": "lobby", "history": "lobby",
+	"team": "social", "whisper": "social", "members": "room", "invite": "room", "chat": "room"
+}
+var menu_focus := {}
 var view := ""
 var game
 var port := Client.PORT
@@ -54,6 +59,9 @@ func _ready():
 
 
 func menu(next: String):
+	var previous := view
+	if PARENT.get(next) == view and game.rows:
+		menu_focus[view] = game.rows[game.cursor]
 	view = next
 	game.race = null
 	game.watch = 0
@@ -100,7 +108,7 @@ func menu(next: String):
 		"invite":
 			game.rows = ["选择联系人", "邀请进房", "回到房间"]
 		"board":
-			game.rows = ["榜单类型", "上一页", "下一页", "回到联机大厅"]
+			game.rows = ["榜单类型", "上一页", "下一页", "返回联机大厅"]
 		"podium":
 			game.rows = ["返回联机大厅"]
 			if client.race and client.race.replay and client.race.replay.frames.size() > 1:
@@ -111,6 +119,8 @@ func menu(next: String):
 					game.rows.insert(1, "保存录像")
 			if client.can_return:
 				game.rows.push_front("返回原房间")
+	if PARENT.get(previous) == view:
+		game.cursor = maxi(0, game.rows.find(menu_focus.get(view, "")))
 
 
 func contact() -> String:
@@ -184,8 +194,8 @@ func activate(row: String):
 			disconnect_game()
 		"快速匹配":
 			menu("modes")
-		"匹配玩法":
-			quick_mode = (quick_mode + 1) % 4
+		"匹配玩法", "选择车手", "选择联系人", "榜单类型":
+			game.adjust(row, 1)
 		"开始匹配":
 			client.command("quick", str(quick_mode))
 		"确认参赛":
@@ -193,8 +203,6 @@ func activate(row: String):
 		"成员管理":
 			target = 0
 			menu("members")
-		"选择车手":
-			target += 1
 		"回到房间":
 			menu("room")
 		"移交房主", "移出房间", "交换发车位":
@@ -207,8 +215,6 @@ func activate(row: String):
 			menu("team")
 		"邀请车手":
 			menu("invite")
-		"选择联系人":
-			cycle_contact(1)
 		"接受房间邀请", "拒绝房间邀请":
 			if contact() in client.offers:
 				client.command(
@@ -269,8 +275,6 @@ func activate(row: String):
 			game.world.prepare_grid(client.race, client.outfits, false, client.labels, client.slot, client.flames)
 			game.race.replay.begin(row == "精彩集锦")
 			game.open("replay")
-		"榜单类型":
-			change_board(1)
 		"上一页", "下一页":
 			var data := client.standings
 			if data:
@@ -278,7 +282,7 @@ func activate(row: String):
 				client.send(1, ["standings", data.route, data.previous, page])
 		"返回原房间":
 			client.send(1, ["rejoin", client.serial])
-		"返回联机大厅", "回到联机大厅":
+		"返回联机大厅":
 			if view == "podium":
 				client.send(1, ["refresh", client.serial])
 			else:
@@ -289,14 +293,16 @@ func activate(row: String):
 
 
 func back():
+	if view in PARENT:
+		if PARENT[view] == "lobby":
+			activate("返回联机大厅")
+		else:
+			menu(PARENT[view])
+		return
 	match view:
-		"members", "invite", "chat":
-			menu("room")
-		"team", "whisper":
-			menu("social")
 		"room", "queue", "offer":
 			client.command("leave")
-		"board", "social", "modes", "podium", "history":
+		"podium":
 			activate("返回联机大厅")
 		_:
 			disconnect_game()

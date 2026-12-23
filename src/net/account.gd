@@ -67,7 +67,7 @@ func menu():
 		if recovery_code:
 			rows = ["恢复码", "已保存恢复码"]
 		else:
-			rows = ["重新同步", "退出登录", "返回大厅"]
+			rows = ["重新同步", "退出登录", "返回车手档案"]
 	else:
 		rows = ["账号服务", "账号", "密码"]
 		rows.append_array(["恢复码", "重置密码", "返回登录"] if recovering else ["登录", "注册账号", "忘记密码"])
@@ -112,7 +112,7 @@ func activate(row: String):
 			game.profile.refresh_quests()
 			enter_game()
 		"退出游戏": get_tree().quit()
-		"返回大厅": game.open("home")
+		"返回车手档案": game.back()
 		"已保存恢复码":
 			recovery_code = ""
 			enter_game()

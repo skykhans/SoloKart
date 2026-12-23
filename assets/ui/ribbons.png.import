@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dn8n5ufvlyf76"
-path="res://.godot/imported/night_panel.png-6b72365cbce00b19a6bdcac88e74e5ee.ctex"
+uid="uid://cou8txbghoygv"
+path="res://.godot/imported/ribbons.png-eeae10219457dfc2ea696bbb6ef9f548.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/night_panel.png"
-dest_files=["res://.godot/imported/night_panel.png-6b72365cbce00b19a6bdcac88e74e5ee.ctex"]
+source_file="res://assets/ui/ribbons.png"
+dest_files=["res://.godot/imported/ribbons.png-eeae10219457dfc2ea696bbb6ef9f548.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

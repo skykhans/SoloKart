@@ -5,6 +5,8 @@ static var aggregate: ImageTexture
 static var roads := {}
 
 class Road:
+	var builder := SurfaceTool.new()
+	var next_point := 0
 	var surface: ArrayMesh
 	var sections: Array[MultiMesh] = []
 
@@ -219,92 +221,90 @@ func v3(p: Vector2, y: float) -> Vector3:
 	return Vector3(p.x, y, p.y)
 
 
-func near_tower(distance: float, side: int) -> bool:
-	for site in track.towers:
-		if site.y * side > 0 and fposmod(site.x - distance, track.length_m) < 64:
+func near_tower(course, distance: float, side: int) -> bool:
+	for site in course.towers:
+		if site.y * side > 0 and fposmod(site.x - distance, course.length_m) < 64:
 			return true
 	return false
 
 
-func bake_road() -> Road:
-	var result := Road.new()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_normal(Vector3.UP)
-	var chunk_steps := roundi(80.0 / track.step)
-	for i in track.points.size():
-		if i > 0 and i % chunk_steps == 0:
-			flush_scenery(result)
-		var s: float = i * track.step
-		var mid: float = s + track.step / 2
-		var y: float = track.height(mid)
-		var rot := Vector3(atan(track.grade(mid)), -Vector2.UP.angle_to(track.tangent(mid)), 0)
+# Bake one existing 80 m culling section per menu frame. Only completed meshes are attached.
+func bake_section(course, result: Road):
+	var st := result.builder
+	if not result.next_point:
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var end_point := mini(course.points.size(), result.next_point + roundi(80.0 / course.step))
+	for i in range(result.next_point, end_point):
+		var s: float = i * course.step
+		var mid: float = s + course.step / 2
+		var y: float = course.height(mid)
+		var rot := Vector3(atan(course.grade(mid)), -Vector2.UP.angle_to(course.tangent(mid)), 0)
 		var seg_basis := Basis.from_euler(rot)
 		st.set_normal(seg_basis * Vector3.UP)
-		var a: Vector2 = track.points[i]
-		var j: int = (i + 1) % track.points.size()
-		var b: Vector2 = track.points[j]
+		var a: Vector2 = course.points[i]
+		var j: int = (i + 1) % course.points.size()
+		var b: Vector2 = course.points[j]
 		var edges := [-9.3, -8.15, -7.95, 7.95, 8.15, 9.3]
-		var from: Vector2 = track.sections[i]
-		var to: Vector2 = track.sections[j]
-		var narrow: bool = minf(from.y, to.y) < track.WIDTH
-		var curb: String = RAILS[track.index] if i % 4 < 2 else CAPS[track.index]
+		var from: Vector2 = course.sections[i]
+		var to: Vector2 = course.sections[j]
+		var narrow: bool = minf(from.y, to.y) < course.WIDTH
+		var curb: String = RAILS[course.index] if i % 4 < 2 else CAPS[course.index]
 		if narrow:
 			curb = "ff722e" if i % 2 == 0 else "fff1c7"
 		var row_a := PackedVector3Array()
 		var row_b := PackedVector3Array()
 		for edge: float in edges:
-			var offset_a: float = from.x + edge + signf(edge) * (from.y - track.WIDTH)
-			var offset_b: float = to.x + edge + signf(edge) * (to.y - track.WIDTH)
-			row_a.append(v3(a + track.sides[i] * offset_a, track.heights[i]))
-			row_b.append(v3(b + track.sides[j] * offset_b, track.heights[j]))
-		var colors := [curb, GOLD, ["899899", "ac9582", "829fc9", "bfaaa8", "cfbfac", "6080be"][track.index], GOLD, curb]
+			var offset_a: float = from.x + edge + signf(edge) * (from.y - course.WIDTH)
+			var offset_b: float = to.x + edge + signf(edge) * (to.y - course.WIDTH)
+			row_a.append(v3(a + course.sides[i] * offset_a, course.heights[i]))
+			row_b.append(v3(b + course.sides[j] * offset_b, course.heights[j]))
+		var colors := [curb, GOLD, ["899899", "ac9582", "829fc9", "bfaaa8", "cfbfac", "6080be"][course.index], GOLD, curb]
 		for k in 5:
 			st.set_color(Color(colors[k]))
 			var corners := [row_a[k], row_b[k], row_b[k + 1], row_a[k + 1]]
 			for corner in [0, 1, 2, 0, 2, 3]:
-				st.set_uv(Vector2(edges[k + int(corner >= 2)], s + track.step if corner in [1, 2] else s))
+				st.set_uv(Vector2(edges[k + int(corner >= 2)], s + course.step if corner in [1, 2] else s))
 				st.add_vertex(corners[corner])
-		for marker in track.pads:
+		for marker in course.pads:
 			if absf(marker - mid) < 4:
-				boost_strip(v3(track.sample_at(mid), y), seg_basis, 15.0)
-		if absf(track.shortcut.pad - mid) < 4:
-			var pad_lat: float = track.shortcut.side * (track.WIDTH + 2.5)
-			boost_strip(v3(track.sample_at(mid, pad_lat), y), seg_basis, 6.5)
-		if track.in_shortcut(mid):
-			var lim: Vector2 = track.lateral_limits(mid)
-			var sc_side: int = track.shortcut.side
-			var outer: float = (lim.y if sc_side > 0 else -lim.x) + track.KART_RADIUS
-			var deck_w: float = maxf(0.5, outer - track.WIDTH)
-			var deck_lat: float = sc_side * (track.WIDTH + deck_w * 0.5)
+				boost_strip(v3(course.sample_at(mid), y), seg_basis, 15.0, course.step)
+		if absf(course.shortcut.pad - mid) < 4:
+			var pad_lat: float = course.shortcut.side * (course.WIDTH + 2.5)
+			boost_strip(v3(course.sample_at(mid, pad_lat), y), seg_basis, 6.5, course.step)
+		if course.in_shortcut(mid):
+			var lim: Vector2 = course.lateral_limits(mid)
+			var sc_side: int = course.shortcut.side
+			var outer: float = (lim.y if sc_side > 0 else -lim.x) + course.KART_RADIUS
+			var deck_w: float = maxf(0.5, outer - course.WIDTH)
+			var deck_lat: float = sc_side * (course.WIDTH + deck_w * 0.5)
 			part(
-				v3(track.sample_at(mid, deck_lat), y - 0.03),
-				Vector3(deck_w, 0.08, track.step + 0.15),
+				v3(course.sample_at(mid, deck_lat), y - 0.03),
+				Vector3(deck_w, 0.08, course.step + 0.15),
 				"4b8677",
 				"box",
 				rot
 			)
-		if track.lip > 0 and mid < track.lip and mid > track.lip - 18:
-			part(v3(track.sample_at(mid), y + 0.035), Vector3(15, 0.04, 0.62), GOLD, "box", rot)
+		if course.lip > 0 and mid < course.lip and mid > course.lip - 18:
+			part(v3(course.sample_at(mid), y + 0.035), Vector3(15, 0.04, 0.62), GOLD, "box", rot)
 		for side in [-1, 1]:
 			var edge_index := int(side > 0)
-			var margin: float = side * (track.KART_RADIUS + 0.48)
-			var start: Vector2 = a + track.sides[i] * (track.lateral_limits(s)[edge_index] + margin)
-			var end: Vector2 = b + track.sides[j] * (track.lateral_limits(s + track.step)[edge_index] + margin)
+			var margin: float = side * (course.KART_RADIUS + 0.48)
+			var start: Vector2 = a + course.sides[i] * (course.lateral_limits(s)[edge_index] + margin)
+			var end: Vector2 = b + course.sides[j] * (course.lateral_limits(s + course.step)[edge_index] + margin)
 			var pt := (start + end) * 0.5
 			var length := start.distance_to(end)
 			var rail_rot := Vector3(rot.x, -Vector2.UP.angle_to(end - start), 0)
-			part(v3(pt, y + 0.08), Vector3(0.85, 0.48, length + 0.09), CAPS[track.index], "box", rail_rot)
-			part(v3(pt, y + 0.89), Vector3(0.36, 0.23, length + 0.13), RAILS[track.index], "box", rail_rot)
-			part(v3(pt, y + 0.56), Vector3(0.24, 0.51, length + 0.04), RAILS[track.index], "balustrade", rail_rot)
+			part(v3(pt, y + 0.08), Vector3(0.85, 0.48, length + 0.09), CAPS[course.index], "box", rail_rot)
+			part(v3(pt, y + 0.89), Vector3(0.36, 0.23, length + 0.13), RAILS[course.index], "box", rail_rot)
+			part(v3(pt, y + 0.56), Vector3(0.24, 0.51, length + 0.04), RAILS[course.index], "balustrade", rail_rot)
 			part(v3(pt, y + 0.82), Vector3(0.395, 0.051, length), "bca77b", "box", rail_rot)
 			if i % 2 == 0:
-				part(v3(pt, y + 0.76), Vector3(0.52, 1.43, 0.52), RAILS[track.index], "box", rot)
+				part(v3(pt, y + 0.76), Vector3(0.52, 1.43, 0.52), RAILS[course.index], "box", rot)
 				part(v3(pt, y + 1.36), Vector3(0.61, 0.08, 0.61), GOLD, "box", rot)
 				part(v3(pt, y + 1.55), Vector3.ONE, "ff812f" if narrow else "ffffff", "finial", rot)
-			if i % 12 == (0 if side > 0 else 6) and not track.in_shortcut(mid) and not near_tower(mid, side):
-				pavilions.roadside(self, track.index, v3(pt, y), seg_basis, side, i / 6)
-			if i % 16 == 0 and not near_tower(mid, side):
+			if i % 12 == (0 if side > 0 else 6) and not course.in_shortcut(mid) and not near_tower(course, mid, side):
+				pavilions.roadside(self, course.index, v3(pt, y), seg_basis, side, i / 6)
+			if i % 16 == 0 and not near_tower(course, mid, side):
 				var pole: Vector3 = v3(pt, y) + seg_basis.x * side * 0.54
 				part(pole + Vector3.UP * 3, Vector3(0.09, 6, 0.09), "643b25")
 				part(pole + Vector3.UP * 6, Vector3.ONE * 0.28, GOLD, "ball")
@@ -317,7 +317,7 @@ func bake_road() -> Road:
 				)
 			if i % 5 != 0:
 				continue
-			var angle: float = track.tangent(s - 10).angle_to(track.tangent(s + 10))
+			var angle: float = course.tangent(s - 10).angle_to(course.tangent(s + 10))
 			if angle * side < -0.29:
 				part(v3(pt, y + 1.75), Vector3(0.2, 1.95, 3.2), DARK, "box", rot)
 				for z in [-0.8, 0.45]:
@@ -327,16 +327,26 @@ func bake_road() -> Road:
 						)
 						part(loc, Vector3(0.09, 1, 0.32), GOLD, "box", rot + Vector3(0.68 * h, 0, 0))
 	flush_scenery(result)
-	result.surface = st.commit()
-	return result
+	result.next_point = end_point
+	if end_point == course.points.size():
+		result.surface = st.commit()
+		result.builder = null
+
+
+func prepare_road(course, incremental: bool) -> Road:
+	var key := Vector2i(course.index, int(course.reversed))
+	if not roads.has(key):
+		roads[key] = Road.new()
+	var geometry: Road = roads[key]
+	while not geometry.surface:
+		bake_section(course, geometry)
+		if incremental:
+			break
+	return geometry
 
 
 func build_road():
-	# Only geometry is shared. Weather, shadows and race objects belong to each world.
-	var key := Vector2i(track.index, int(track.reversed))
-	if not roads.has(key):
-		roads[key] = bake_road()
-	var geometry: Road = roads[key]
+	var geometry := prepare_road(track, false)
 	for section in geometry.sections:
 		attach_section(section, false)
 	var road := MeshInstance3D.new()
@@ -375,12 +385,12 @@ func build_road():
 	add_child(title)
 
 
-func boost_strip(center: Vector3, frame: Basis, width: float):
+func boost_strip(center: Vector3, frame: Basis, width: float, step: float):
 	var rot := frame.get_euler()
-	part(center + frame.y * 0.022, Vector3(width, 0.035, track.step), "18675d", "boost", rot)
+	part(center + frame.y * 0.022, Vector3(width, 0.035, step), "18675d", "boost", rot)
 	for side in [-1, 1]:
 		var edge := center + frame * Vector3(side * (width / 2 - 0.14), 0.05, 0)
-		part(edge, Vector3(0.22, 0.035, track.step), GOLD, "box", rot)
+		part(edge, Vector3(0.22, 0.035, step), GOLD, "box", rot)
 		var slope := (frame * Basis(Vector3.UP, -side * 0.36)).get_euler()
 		for lane in ([-4.4, 0.0, 4.4] if width > 10 else [0.0]):
 			var p := center + frame * Vector3(lane + side * 0.96, 0.06, 0)

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dy565j6cufwqk"
-path="res://.godot/imported/cloud_panel.png-a918ab7f10f51e6393523d21bbb89721.ctex"
+uid="uid://gv40nr7r3tlb"
+path="res://.godot/imported/actions.png-848b7aa6585fbfb8119bc8adf2e0c28f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/cloud_panel.png"
-dest_files=["res://.godot/imported/cloud_panel.png-a918ab7f10f51e6393523d21bbb89721.ctex"]
+source_file="res://assets/ui/actions.png"
+dest_files=["res://.godot/imported/actions.png-848b7aa6585fbfb8119bc8adf2e0c28f.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

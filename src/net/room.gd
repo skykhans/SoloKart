@@ -195,7 +195,6 @@ static func apply(r, values: PackedFloat32Array):
 			m.set(field, type_convert(values[offset], typeof(m.get(field))))
 			offset += 1
 		if r.elapsed > 0:
-			d.stats.sample(m, r.elapsed)
 			d.stats.sprays(m, r.elapsed)
 	r.sort_order()
 	if r.items:

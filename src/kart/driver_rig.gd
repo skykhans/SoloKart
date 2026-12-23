@@ -7,6 +7,37 @@ const TRIM_COLORS := ["f5f2eb", "d8e8f2", "f5dfd5", "e6f2f5", "fff1d7"]
 const GOLD_COLOR := Color("d1a45c")
 const LEATHER_COLOR := Color("211e2a")
 
+# Keep imported scenes alive across grid rebuilds. Bones and materials stay per driver.
+static var scenes: Dictionary[String, PackedScene] = {}
+static var pending: Array[String] = []
+
+
+static func warm_models():
+	if scenes or pending:
+		return
+	for i in DRIVER_FILES.size():
+		pending.append(driver_path(i))
+	for i in CROWN_FILES.size():
+		pending.append(crown_path(i))
+	for path in pending:
+		ResourceLoader.load_threaded_request(path)
+
+
+static func collect_models():
+	while pending and ResourceLoader.load_threaded_get_status(pending.back()) == ResourceLoader.THREAD_LOAD_LOADED:
+		var path: String = pending.pop_back()
+		scenes[path] = ResourceLoader.load_threaded_get(path)
+
+
+static func instantiate_model(path: String) -> Node3D:
+	if path in pending:
+		pending.erase(path)
+		scenes[path] = ResourceLoader.load_threaded_get(path)
+	elif not scenes.has(path):
+		scenes[path] = load(path)
+	return scenes[path].instantiate()
+
+
 var skeleton: Skeleton3D
 var anim_player: AnimationPlayer
 var anim_tree: AnimationTree
@@ -132,13 +163,7 @@ func attach_crown(helmet: int, ghost: bool):
 		attachment.bone_name = "Head"
 		skeleton.add_child(attachment)
 		socket = attachment
-	var path := crown_path(helmet)
-	if not ResourceLoader.exists(path):
-		return
-	var packed := load(path) as PackedScene
-	if not packed:
-		return
-	crown_node = packed.instantiate()
+	crown_node = instantiate_model(crown_path(helmet))
 	socket.add_child(crown_node)
 	crown_node.scale = Vector3.ONE * 0.73
 	crown_node.position.y = 0.077

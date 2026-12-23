@@ -71,10 +71,11 @@ func run():
 	game.adjust("冠饰", -1)
 	game.cursor = game.rows.find("氮气尾焰")
 	for style in 3:
-		assert(game.cfg.flame == style)
+		assert(game.flame_sel == style and game.cfg.flame == 0)
 		await capture("flame%d" % style)
 		game.adjust("氮气尾焰", 1)
 	game.open("setup")
+	game.cursor = game.rows.find("赛道")
 	await capture("setup")
 	assert(not game.showroom.visible and game.world.sun.visible and not game.camera.environment and game.camera.far >= 720)
 	for route in range(1, game.Circuit.NAMES.size()):
@@ -89,8 +90,9 @@ func run():
 	game.adjust("赛道", 1)
 	game.open("settings")
 	await capture("settings")
-	game.open("video")
-	await capture("video")
+	for page in ["audio", "controls", "bindings", "tune", "video"]:
+		game.open(page)
+		await capture(page)
 	game.open("display")
 	game.adjust("漂移角度", 1)
 	game.adjust("连续喷射", 1)
@@ -103,7 +105,7 @@ func run():
 			assert(root.size == size)
 			var screen := root.get_texture().get_image()
 			var panel := screen.get_pixel(size.x / 2, size.y / 2)
-			assert(panel.b > 0.9 and panel.r > 0.75 and panel.b >= panel.r, "Missing sky menu panel")
+			assert(panel.r > 0.9 and panel.g > 0.84 and panel.r >= panel.b, "Missing ivory menu panel")
 			var rect: Rect2 = game.hud.get_global_transform() * game.hud.buttons.back()
 			assert(game.hud.get_viewport_rect().encloses(rect))
 			motion.position = rect.get_center()
@@ -116,7 +118,7 @@ func run():
 	click.pressed = true
 	click.position = motion.position
 	game._input(click)
-	assert(game.page == "video")
+	assert(game.page == "settings")
 	game.cfg.ui_scale = 10
 	game.hud.mouse_mode = false
 	root.size = Vector2i(1280, 720)
@@ -173,6 +175,8 @@ func run():
 		game.race.tick(1.0 / 120, 0, false, false, false, false)
 	assert(trainee.mini_window > trainee.DRIFT_WINDOW - trainee.PERFECT_TIME)
 	await capture("spray_window")
+	game.open("pause")
+	await capture("pause")
 	game.open("home")
 	for i in game.Circuit.NAMES.size():
 		game.cfg.route = i

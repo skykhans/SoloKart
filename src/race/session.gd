@@ -427,8 +427,6 @@ func tick(
 				m.speed = minf(m.speed, 24)
 		progress(d, previous, dt)
 		if not controls and (replay or not auto_drive):
-			if drivers.size() > 1:
-				d.stats.sample(m, elapsed)
 			d.stats.sprays(m, elapsed)
 	for i in maxi(controls.size(), int(replay != null)):
 		var d := drivers[i]
