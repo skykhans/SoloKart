@@ -75,8 +75,9 @@ func run():
 	assert(rig.hair_bones.size() == 1 and rig.ribbon_bones.size() == 1)
 	var mesh_inst: MeshInstance3D = rig.head_meshes[0]
 	assert(mesh_inst.transparency > 0.7)
-	var robe_mat := mesh_inst.get_surface_override_material(0) as StandardMaterial3D
-	assert(robe_mat != null and robe_mat.albedo_color.is_equal_approx(Color("a34030")))
+	var robe_mat := mesh_inst.get_surface_override_material(0) as ShaderMaterial
+	assert(robe_mat != null and robe_mat.get_shader_parameter("tint").is_equal_approx(Color("a34030")))
+	assert(robe_mat.get_shader_parameter("fabric") == 2)
 	rig.update_pose(0.8, 45.0, 0.2, true, 0.05, Vector3(-0.28, 1.03, -0.57), Vector3(0.28, 1.03, -0.57))
 	assert(is_equal_approx(rig.anim_tree.get("parameters/steer_space/blend_position"), 0.8))
 	assert(rig.skeleton.get_bone_pose_rotation(rig.hair_bones[0]) != Quaternion.IDENTITY)

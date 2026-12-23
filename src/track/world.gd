@@ -30,7 +30,9 @@ var precipitation: MultiMeshInstance3D
 var low_quality := false
 var weather_quality := -1
 var shadow_quality := -1
-var scenery := StandardMaterial3D.new()
+var scenery := ShaderMaterial.new()
+var cliff := ShaderMaterial.new()
+const SURFACES = preload("res://assets/world/surfaces.png")
 const HORIZONS := [preload("res://assets/world/karst.png"), preload("res://assets/world/celestial.png")]
 const RAILS := ["145044", "a52e21", "2d5385", "c12734", "af7125", "213d75"]
 const CAPS := ["adc4a0", "e7a364", "cfe7fc", "efbaba", "f5df99", "8fe3ec"]
@@ -55,6 +57,7 @@ func build(course):
 	var sky := ShaderMaterial.new()
 	sky.shader = preload("res://src/visual/peaks.gdshader")
 	sky.set_shader_parameter("mountains", HORIZONS[track.index / 3])
+	sky.set_shader_parameter("clouds", preload("res://assets/world/palace.png"))
 	tone = Color(["fff6de", "ffac70", "9ecbff", "ffecdd", "fff0ce", "75bbff"][track.index])
 	sky.set_shader_parameter("tint", tone)
 	sky.set_shader_parameter("route", track.index)
@@ -67,6 +70,7 @@ func build(course):
 	env.ambient_light_energy = [0.43, 0.39, 0.37, 0.45, 0.52, 0.35][track.index]
 	env.fog_enabled = true
 	env.fog_density = 0.0029
+	env.fog_light_energy = 0.82
 	env.fog_light_color = tone
 	env.fog_sky_affect = 0.0
 	env.glow_intensity = 0.37
@@ -80,10 +84,11 @@ func build(course):
 	sun.shadow_blur = 1.6
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(sun)
-	scenery.vertex_color_use_as_albedo = true
-	scenery.vertex_color_is_srgb = true
-	scenery.roughness = 0.78
-	scenery.metallic_specular = 0.08
+	scenery.shader = preload("res://src/visual/scenery.gdshader")
+	scenery.set_shader_parameter("surfaces", SURFACES)
+	cliff.shader = preload("res://src/visual/cliff.gdshader")
+	cliff.set_shader_parameter("surfaces", SURFACES)
+	cliff.set_shader_parameter("frost", track.index in [2, 5])
 	build_road()
 	build_landmarks()
 	if track.index == 1:
@@ -93,6 +98,8 @@ func build(course):
 		sea.position = Vector3(160,-3.7,0)
 		var tide := ShaderMaterial.new()
 		tide.shader = preload("res://src/visual/bay.gdshader")
+		tide.set_shader_parameter("mountains", HORIZONS[0])
+		tide.set_shader_parameter("route", track.index)
 		sea.material_override = tide
 		sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(sea)
@@ -165,8 +172,8 @@ func weather(seconds: float, quality: int, eye := Vector3.ZERO):
 	sun.light_energy = daylight * (1.0 - 0.31 * intensity - 0.2 * night + 0.32 * flash)
 	sun.rotation_degrees.x = -48 + 27 * night
 	env.fog_light_color = Color(["a0cef1", "f29579", "5892d8", "eedbff", "ffe3bf", "335aba"][track.index]).lerp(light, 0.22)
-	env.fog_density = [0.0026,0.0027,0.0033,0.0029,0.0026,0.0036][track.index] + 0.004 * intensity
-	env.fog_sun_scatter = 0.14 * (1.0-night)
+	env.fog_density = [0.0025,0.0021,0.0033,0.0023,0.0023,0.0036][track.index] + 0.004 * intensity
+	env.fog_sun_scatter = 0.045 * (1.0-night)
 	env.ambient_light_color = Color("cadfff").lerp(Color("8299d0"), night)
 	var sky_tint := light.lerp(Color("96aabf"), 0.25 * intensity)
 	road_mat.set_shader_parameter("sky_tint", sky_tint)
@@ -181,7 +188,7 @@ func attach_section(data: MultiMesh, cast_shadows: bool):
 	if not cast_shadows:
 		obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if not data.mesh.surface_get_material(0):
-		obj.material_override = scenery
+		obj.material_override = cliff if data.mesh == workshop("crag") else scenery
 	add_child(obj)
 
 
@@ -289,13 +296,12 @@ func bake_road() -> Road:
 			var rail_rot := Vector3(rot.x, -Vector2.UP.angle_to(end - start), 0)
 			part(v3(pt, y + 0.08), Vector3(0.85, 0.48, length + 0.09), CAPS[track.index], "box", rail_rot)
 			part(v3(pt, y + 0.89), Vector3(0.36, 0.23, length + 0.13), RAILS[track.index], "box", rail_rot)
-			part(v3(pt, y + 0.56), Vector3(0.2, 0.43, length + 0.04), RAILS[track.index], "box", rail_rot)
+			part(v3(pt, y + 0.56), Vector3(0.24, 0.51, length + 0.04), RAILS[track.index], "balustrade", rail_rot)
 			part(v3(pt, y + 0.82), Vector3(0.395, 0.051, length), "bca77b", "box", rail_rot)
-			part(v3(pt, y + 0.55), Vector3(0.255, 0.29, 0.29), GOLD, "box", rot + Vector3(PI / 4, 0, 0))
 			if i % 2 == 0:
 				part(v3(pt, y + 0.76), Vector3(0.52, 1.43, 0.52), RAILS[track.index], "box", rot)
 				part(v3(pt, y + 1.36), Vector3(0.61, 0.08, 0.61), GOLD, "box", rot)
-				part(v3(pt, y + 1.55), Vector3(0.64, 0.21, 0.64), "ff812f" if narrow else CAPS[track.index], "box", rot)
+				part(v3(pt, y + 1.55), Vector3.ONE, "ff812f" if narrow else "ffffff", "finial", rot)
 			if i % 12 == (0 if side > 0 else 6) and not track.in_shortcut(mid) and not near_tower(mid, side):
 				pavilions.roadside(self, track.index, v3(pt, y), seg_basis, side, i / 6)
 			if i % 16 == 0 and not near_tower(mid, side):
@@ -304,19 +310,11 @@ func bake_road() -> Road:
 				part(pole + Vector3.UP * 6, Vector3.ONE * 0.28, GOLD, "ball")
 				part(
 					pole + Vector3.UP * 4.2,
-					Vector3(1.1, 2.96, 0.075),
-					["20504a", "9d4033", "2f4566", "9b475d", "89713c", "395e81"][track.index],
-					"box",
+					Vector3.ONE,
+					"ffffff",
+					"pennant",
 					rot
 				)
-				part(
-					pole + Vector3.UP * 4.25,
-					Vector3(0.58, 0.58, 0.1),
-					GOLD,
-					"box",
-					rot + Vector3(0, 0, PI / 4)
-				)
-				part(pole + Vector3.UP * 2.9, Vector3(1.13, 0.1, 0.11), GOLD, "box", rot)
 			if i % 5 != 0:
 				continue
 			var angle: float = track.tangent(s - 10).angle_to(track.tangent(s + 10))
@@ -356,6 +354,7 @@ func build_road():
 		aggregate = ImageTexture.create_from_image(grain)
 	road_mat.shader = preload("res://src/visual/flagstone.gdshader")
 	road_mat.set_shader_parameter("aggregate", aggregate)
+	road_mat.set_shader_parameter("surfaces", SURFACES)
 	road_mat.set_shader_parameter("mountains", HORIZONS[track.index / 3])
 	road_mat.set_shader_parameter("route", track.index)
 	road.material_override = road_mat
@@ -378,7 +377,7 @@ func build_road():
 
 func boost_strip(center: Vector3, frame: Basis, width: float):
 	var rot := frame.get_euler()
-	part(center + frame.y * 0.022, Vector3(width, 0.035, track.step), "18675d", "box", rot)
+	part(center + frame.y * 0.022, Vector3(width, 0.035, track.step), "18675d", "boost", rot)
 	for side in [-1, 1]:
 		var edge := center + frame * Vector3(side * (width / 2 - 0.14), 0.05, 0)
 		part(edge, Vector3(0.22, 0.035, track.step), GOLD, "box", rot)
@@ -447,13 +446,10 @@ func prepare_grid(race, outfits: Array, ghost: bool, users := [], slot := 0, fla
 		var node := Node3D.new()
 		add_child(node)
 		node.position = v3(box.pos, box.height + 1.14)
-		if not assemblies.has("crate"):
-			part(Vector3.ZERO, Vector3(1.15, 1.45, 1.15), "2e9781", "ball", Vector3.ZERO, node)
-			for h in [-0.59, 0.0, 0.59]:
-				var radius := 1.21 if h == 0 else 0.81
-				part(Vector3.UP * h, Vector3(radius, 0.105, radius), GOLD, "wheel", Vector3.ZERO, node)
-			part(Vector3.ZERO, Vector3(0.09, 1.53, 1.19), WHITE, "box", Vector3.ZERO, node)
-		combine(node, "crate")
+		var relic := MeshInstance3D.new()
+		relic.mesh = workshop("relic")
+		relic.material_override = scenery
+		node.add_child(relic)
 		crates.append(node)
 
 

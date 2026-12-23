@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b16blhhnwy8yx"
-path="res://.godot/imported/splash_bg.jpg-d9dda418918cab0b7804d732dfed3399.ctex"
+uid="uid://dufmatsaslc86"
+path="res://.godot/imported/filigree.png-e78bb9312a1caafc20c672b96e42de7e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tools/splash_bg.jpg"
-dest_files=["res://.godot/imported/splash_bg.jpg-d9dda418918cab0b7804d732dfed3399.ctex"]
+source_file="res://assets/world/filigree.png"
+dest_files=["res://.godot/imported/filigree.png-e78bb9312a1caafc20c672b96e42de7e.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

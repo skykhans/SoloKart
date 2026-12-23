@@ -98,7 +98,7 @@ def finish(name, smooth=False, surface=None):
     inks.clear()
 
 
-# Pack roughness and metallic into UV, matching the in-game jade shader.
+# UV.x below 1 encodes the finish. Bands 2 and 3 carry the ivory and lacquer designs.
 def finish_surface(color, index):
     if color == '212738':
         return .91, 0
@@ -106,130 +106,168 @@ def finish_surface(color, index):
         return .85, 0
     if color in ('34515c','192334','517480'):
         return .74, 0
-    if color in (jade, dark, white):
+    if color == strip:
+        return .12, .34
+    if color == jade:
+        return .16, 0
+    if color in (dark, white, ivory, 'e36534'):
         return .25, 0
     return .21, .72
 
 
-def trim(settings, model):
-    # Rolled lower lip, integrated headlamp bezels and swept side intakes.
-    wing = float(re.search(r'wing_height = ([.\d]+)',settings)[1])
-    rows = []
-    for i in range(-12,13):
-        t = i/12
-        h = (.142,.095,.22)[model]*t**4
-        z = -1.81+(.245,.138,.38)[model]*t*t
-        rows.append([(t*(1.04,1.11,1.17)[model], h+y, z+d) for y,d in
-                     [(.171,.3),(.172,.02),(.211,-.016),(.248,0),(.283,.001),(.32,-.02),(.38,.013),(.399,.16),(.385,.37)]])
-    loft(rows,lambda i,j: ('101627','916135',gold,dark,gold,jade,jade,white,dark)[i])
-    for side in (-1,1):
-        rows=[]
-        for j in range(11):
-            t=j/10
-            x=.86-.63*t
-            h=.45+.094*t+.11*(1-t)**4
-            z=-1.46-.198*t
-            r=.15+.86*sin(pi*t)**.62
-            rows.append([(side*x,h+y*r,z+d*r) for y,d in
-                         [(-.114,.119),(-.099,-.047),(-.062,-.093),(-.04,-.101),(.033,-.107),(.057,-.083),(.076,-.061),(.11,.12)]])
-        loft(rows,lambda i,j: [white,gold,dark,jade,dark,gold,white,white][i])
-        along([(side*.26,.44,-1.59),(side*.28,.571,-1.34),(side*.32,.703,-1.048),(side*.36,.806,-.82)],
-              [.012,.037,.028,.005],gold,8)
-        # Recessed side scoop and metal sill.
-        rows=[]
-        for i in range(7):
-            t=i/6
-            r=.65+.35*sin(t*pi)
-            rows.append([(side*(.91+x*r),.5+y*r,-.67+1.37*t) for x,y in
-                         [(-.23,-.15),(.21,-.23),(.28,-.186),(.27,-.151),(.222,-.125),(.227,.06),(.283,.095),(.23,.155),(.06,.205),(-.19,.15)]])
-        loft(rows,lambda i,j: (dark,gold,jade,gold,dark,gold,white,white,white,dark)[i])
-        for k in range(4):
-            z=k*.143-.21
-            along([(side*1.145,.368,z),(side*1.15,.555,z-.092)],.018,gold,5)
-        # Exhaust turbine, tail strip and swept spoiler strut.
-        x=side*.55
-        profile=[(1.24,.208),(1.49,.205),(1.545,.17),(1.57,.198),(1.608,.189),(1.63,.136),(1.62,.127),(1.56,.105)]
-        loft([[(x+r*cos(i*tau/18),.4+r*sin(i*tau/18),z) for i in range(18)] for z,r in profile],
-             lambda i,j: ('916135',dark,gold,gold,'916135',jade,'101627')[j])
-        inks[-1]='101627'
-        along([(x*.52,.66,1.417),(x,.711,1.449),(x*1.37,.76,1.406)], [.032,.056,.021],red,8)
-        along([(x,.715,1.11),(x,.8,1.128),(x,wing,1.21)],[.086,.069,.043],dark,7)
-        if model==1:
-            along([(side*.84,.728,.39),(side*.89,.83,.755),(side*.89,.83,1.31),(side*.89,.83,1.43)],
-                  [.039,.221,.212,.144],lambda i,j:gold if j==2 else white,12)
-            inks[-1]=dark
-        elif model==2:
-            rows=[]
-            for dx,y,z in [(.43,.826,1.09),(.8,1.01,1.19),(1.11,1.35,1.41),(1.16,1.62,1.61)]:
-                rows.append([(side*(dx+v),y+h,z+d) for v,h,d in [(-.037,.008,-.22),(.047,-.022,-.19),(.052,-.031,.15),(-.046,.013,.23)]])
-            loft(rows,lambda i,j:jade if j==2 else gold if i==0 else white)
-    for i in range(-2,3):
-        x = .145*i
-        along([(x,.165,1.36),(x,.336,1.47),(x,.64,1.433)],[.034,.043,.012],gold,5)
-    normal = Vector((0,.57,-.23)).normalized()
-    base = Vector((0,.735,-1.035))
-    for r,ink,h in [(.245,gold,.028),(.222,dark,.041)]:
-        along([base+normal*(h-.057),base+normal*h],r,ink,24)
+ivory, carbon, rubber, steel, strip = 'fff3dc','192334','101627','666976','85ffff'
 
 
-# Whites in the body and wings are paint masks. The game applies the selected livery.
-for model, spec in enumerate(('gale','blaze','aero')):
-    settings=(root/f'src/kart/{spec}.tres').read_text(encoding='utf-8')
-    nose=float(re.search(r'nose_width = ([.\d]+)',settings)[1])
-    shoulder=(.74,.88,.59)[model]
-    stations=[(-1.64,nose,.42),(-1.53,.5*(nose+shoulder),.53),(-1.32,shoulder,.61),
-              (-1.03,shoulder,.738),(-.75,.64,.84),(-.49,.78,.79),(-.28,.94,.69),
-              (.28,1.04,.67),(.74,.78,.78),(1.18,.92,.87),(1.41,.8,.79)]
+def suspension(side, axle):
+    z=.94*axle
+    for h in (.29,.53):
+        for t in (-1,1):
+            along([(side*.24,h,z+.33*t),(side*.742,h-.018,z+.032*t)],.021,carbon,7)
+        along([(side*.66,h-.018,z),(side*.735,h-.018,z)],.045,steel,8)
+    a=Vector((side*.304,.694,z))
+    b=Vector((side*.661,.297,z))
+    along([a,b],.036,steel,9)
+    for t in (.08,.84):
+        along([a.lerp(b,t),a.lerp(b,t+.08)],.064,gold,10)
+    u=Vector((.744,.669*side,0))
+    spring=[]
+    for i in range(33):
+        angle=i*pi/4
+        spring.append(a.lerp(b,.16+.68*i/32)+.052*(u*cos(angle)+Vector((0,0,sin(angle)))))
+    along(spring,.012,'f03420',5)
+
+
+def chassis(model, nose, wing):
+    # Carbon undertray and swept brass splitter.
+    loft([[(w*x,y,z) for x,y in [(-1,.116),(-1,.15),(-.96,.166),(.96,.166),(1,.15),(1,.116)]]
+          for z,w in [(-1.86,.24),(-1.72,1.03),(-1.46,1.044),(-1.405,.54),(-.65,.48),
+                      (-.491,1.047),(.485,1.047),(.59,.56),(1.39,.61)]],lambda i,j: gold if i in (1,3) else carbon)
+    # Raised centre keel flanked by two dark channels and ivory blades.
     rows=[]
-    for z,w,h in stations:
-        section=[(0,1),(.15,.997),(.21,.98),(.57,.94),(.8,.84),(.96,.62),(1,.33),(.85,.06),(.72,0)]
-        section += [(-x,y) for x,y in reversed(section[1:])]
-        rows.append([(x*w,.25+(h-.25)*y,z) for x,y in section])
-    loft(rows,lambda i,j: gold if i in (1,15) else (dark if 6<=i<=10 else white))
+    for z,w,h in [(-1.855,.014,.195),(-1.754,.099,.302),(-1.48,.203,.498),(-1.21,.267,.655),
+                  (-.94,.319,.784),(-.692,.322,.847),(-.589,.259,.872),(-.528,.175,.835)]:
+        w*=.85+.65*nose
+        section=[(0,1),(.45,.938),(.61,.85),(.67,.81),(.87,.84),(1,.711),(.97,.516),(.71,.199),(.63,0)]
+        section+=[(-x,y) for x,y in section[:0:-1]]
+        rows.append([(x*w,.16+(h-.16)*y,z) for x,y in section])
+    primary,accent=(ivory,white) if model==0 else (white,('','e36534',ivory)[model])
+    motifs={}
+    for j,row in enumerate(rows):
+        for i,(x,y,z) in enumerate(row):
+            u=.5+.488*x/row[2][0]
+            motifs[len(verts)+17*j+i]=(2+u,(-.528-z)/1.327,primary)
+    loft(rows,lambda i,j: [primary,primary,gold,accent,accent,dark,carbon,carbon,carbon][min(i,16-i)])
+    # Raised cabochon aligned with the feather setting on the curved nose.
+    for radius,color,height in [(.072,gold,.016),(.057,jade,.031)]:
+        rings=[]
+        for scale,dy in [(1,-.016),(1,height*.28),(.79,height),(.25,height+.016)]:
+            ring=[]
+            for i in range(16):
+                a=i*tau/16
+                x=radius*scale*sin(a)*(1+.24*cos(a))
+                z=1.52*radius*scale*cos(a)
+                ring.append((x,.79+.41*z+dy-.18*abs(x),-.914+z))
+            rings.append(ring)
+        loft(rings,color)
+    # Cockpit and sculpted seat with a padded headrest, piping and harness.
+    loft([[(x*w,y,z) for x,y in [(-1,.19),(-1,h),(-.819,h+.028),(-.788,.433),(.788,.433),(.819,h+.028),(1,h),(1,.19)]]
+          for z,w,h in [(-.76,.265,.642),(-.538,.39,.673),(-.324,.45,.569),(.056,.489,.531),(.44,.45,.81),(.701,.391,.766),(1.29,.309,.578)]],
+         lambda i,j: white if i in (0,6) else ivory if i in (1,5) else carbon)
+    rows=[]
+    for y,w,z in [(.468,.37,.31),(.63,.397,.367),(.91,.382,.397),(1.09,.323,.442),(1.28,.201,.46),(1.324,.132,.467)]:
+        section=[(-1,-.108),(-.922,-.154),(-.824,-.152),(-.69,-.055),(-.43,-.049),(.43,-.049),(.69,-.055),(.824,-.152),(.922,-.154),(1,-.108),(.96,.069),(-.96,.069)]
+        rows.append([(x*w,y,z+dz) for x,dz in section])
+    loft(rows,lambda i,j: ivory if i in (0,8) else rubber if i in (3,4,5) else carbon)
+    along([(-.251,.811,.555),(-.168,1.27,.518),(-.116,1.387,.512),(0,1.401,.512),(.116,1.387,.512),(.168,1.27,.518),(.251,.811,.555)],.031,carbon,9)
     for side in (-1,1):
         for axle in (-1,1):
-            rows=[]
-            for i in range(13):
-                a=(i-6)*.186
-                r=(.495,.51,.475)[model]
-                w=.3-.045*(abs(i-6)/6)**2
-                section=[(-w,0),(-w,.042),(-w*.72,.092),(-.065,.12),(.065,.12),(w*.77,.087),(w,.052),(w,0)]
-                rows.append([(side*.92+x,.4+(r+h)*cos(a),axle*.94+(r+h)*sin(a)) for x,h in section])
-            loft(rows,lambda i,j: gold if i in (0,6) else (jade if i==3 and 1<j<11 else white))
-    # Bolstered seat and piped seams. The wheel and harness retain independent pivots.
+            suspension(side,axle)
+        along([(side*.132,.482,-.081),(side*.13,.47,.265),(side*.127,.93,.311),(side*.109,1.22,.376)],.029,'34515c',8)
+        along([(side*.13,.786,.286),(side*.13,.846,.291)],.044,gold,6)
+        # Curved twin front aero blades with an illuminated slit.
+        rows=[]
+        for i in range(13):
+            t=i/12
+            x=.135+.881*t
+            h=.176+.215*(1-(1-t)**7)+(.026,.061,.134)[model]*t**4
+            z=-1.769+.196*t
+            rows.append([(side*x,h+y,z+d) for y,d in [(-.025,.165),(-.036,0),(-.012,-.021),(.007,-.015),(.04,.057),(.058,.172),(.049,.224)]])
+        for j,row in enumerate(rows):
+            for i in range(3,7):
+                motifs[len(verts)+7*j+i]=(3.01+.98*j/12,(6-i)/3,white)
+        loft(rows,lambda i,j: [carbon,dark,ivory if model==0 else gold,white,white,white,carbon][i])
+        along([(side*.48,.314,-1.648),(side*.594,.332,-1.626),(side*.95,.359,-1.557)],[.003,.015,.01],strip,8)
+        loft([[(side*(x+d),y,z) for y,z in [(.164,-1.717),(.18,-1.449),(.51,-1.424),(.486,-1.468)]] for x,d in [(1,-.022),(1,.009)]],lambda i,j: gold if i==3 else white)
+        # Sidepod colour bands follow the surface from intake to trailing point.
+        rows=[]
+        for z,w,h,lift in [(-.712,.411,.522,.06),(-.534,.677,.581,.081),(-.444,.924,.602,.143),
+                           (-.294,1.013,.643,.178),(-.114,1.039,.67,.28),(.076,1.026,.714,.49),
+                           (.251,.979,.762,.698),(.417,.868,.797,.888),(.518,.738,.809,.95),(.709,.599,.765,.98),(.929,.49,.664,.991)]:
+            w*= (1,1.037,.93)[model]
+            section=[(.32,.19),(.915,.19),(.98,.231),(.99,.24+lift*.22),(.997,.26+lift*.34),
+                     (1,.284+lift*.34+(1-lift)*.116),(.98,h-.047),(.951,h-.015),(.75,h),(.622,h-.08),(.46,h-.095),(.37,h-.164)]
+            rows.append([(side*x*w,y,z) for x,y in section])
+        for j,row in enumerate(rows):
+            for i in range(5,10):
+                motifs[len(verts)+12*j+i]=(3.01+.098*j,(9-i)/4,white)
+        loft(rows,lambda i,j: [carbon,gold,white,carbon if j<5 else white,ivory if model!=1 else gold,white,white,white,white,rubber,dark,carbon][i])
+        for i in range(3):
+            x=side*(.997-.031*(i-1)**2)*(1,1.037,.93)[model]
+            z=-.323+i*.078
+            along([(x,.246,z),(x,.34+i*.026,z+.056)],[.015,.007],steel,5)
+        x=side*.515
+        along([(x*.55,.608,.895),(x*.74,.716,1.054),(x,wing,1.21)],[.057,.039,.032],carbon,8)
+        along([(x,.57,1.09),(x,.635,1.314),(x*.83,wing,1.27)],[.056,.041,.034],steel,8)
+        # Twin nitro nozzles, carbon diffuser and variable rear fairing.
+        loft([[(x+r*cos(i*tau/16),.39+r*sin(i*tau/16),z) for i in range(16)] for z,r in
+              [(1.06,.165),(1.413,.157),(1.489,.14),(1.486,.113),(1.382,.092)]],lambda i,j: [carbon,steel,gold,dark][j])
+        inks[-1]=rubber
+        if model==1:
+            along([(side*.37,.729,.31),(side*.462,.795,.81),(side*.478,.809,1.32),(side*.478,.809,1.4)],
+                  [.015,.153,.146,.137],lambda i,j:gold if j==2 else white,12)
+            inks[-1]=rubber
+        elif model==2:
+            loft([[(side*(x+r),y,z+d) for r,d in [(-.034,-.22),(.037,-.19),(.052,.15),(-.038,.23)]]
+                  for x,y,z in [(.51,.646,.356),(.658,.78,.475),(.793,1.049,.93),(.836,1.283,1.14)]],
+                 lambda i,j: gold if i==0 else white)
+    for k in range(-2,3):
+        along([(.17*k,.121,1.371),(.17*k,.292,1.445),(.17*k,.458,1.386)],[.019,.027,.013],carbon,5)
+    def painted_panel(color,index):
+        if index in motifs and motifs[index][2]==color:
+            return motifs[index][:2]
+        return finish_surface(color,index)
+    finish(f'body{model}',True,painted_panel)
+
+
+def spoiler(model):
+    span=(.866,1.02,.901)[model]
+    rise=(.046,.1,.224)[model]
     rows=[]
-    for y,w,z in [(.52,.39,.37),(.74,.48,.43),(.97,.46,.51),(1.19,.365,.55),(1.25,.25,.57)]:
-        section=[(-1,-.2),(-.84,-.23),(-.73,-.21),(-.64,-.12),(-.46,-.094),(.46,-.094),(.64,-.12),(.73,-.21),(.84,-.23),(1,-.2),(.99,.076),(-.99,.076)]
-        rows.append([(x*w,y,z+dz) for x,dz in section])
-    loft(rows,lambda i,j: gold if i in (1,7) else ('34515c' if i in (3,4,5) else '192334'))
-    for y in (.77,.875,.98,1.085):
-        along([(-.24,y,.325+(y-.77)*.32),(0,y-.036,.316+(y-.77)*.32),(.24,y,.325+(y-.77)*.32)],.015,'517480',5)
-    trim(settings, model)
-    finish(f'body{model}',True,finish_surface)
-    span=(2.17,1.76,1.58)[model]*.5
-    rows=[]
-    for i in range(-10,11):
-        t=abs(i)/10
-        up=(.08,.19,.29)[model]*t**5
-        sweep=(.06,.17,.29)[model]*t*t
-        rows.append([(i*span/10,y+up,z+sweep) for y,z in [(-.058,-.17),(-.02,-.24),(.047,-.19),(.071,-.11),(.068,.11),(.037,.199),(-.047,.2)]])
-    loft(rows,lambda i,j: gold if i==2 or j in (1,18) else (dark if i in (0,6) else white))
-    for s in (-1,1):
-        fin=[]
-        for h,r in [(-.08,.21),(.06,.25),(.14,.19),(.19,.03)]:
-            x=span*s*(.94+h*(.45,.95,1.65)[model])
-            fin.append([(x+.042*cos(k*tau/8),h*(1,1.5,1.85)[model]+(.08,.19,.29)[model],r*sin(k*tau/8)+h*.66+(.06,.17,.29)[model]) for k in range(8)])
-        loft(fin,lambda i,j: gold if j==2 else dark)
-    finish(f'wing{model}',True,finish_surface)
+    for j in range(-12,13):
+        t=abs(j)/12
+        rows.append([(span*j/12,h+rise*t**4,z+.093*t*t) for h,z in
+                     [(-.037,-.185),(.005,-.21),(.037,-.175),(.042,-.064),(.049,.116),(.038,.17),(.007,.181),(-.028,.153)]])
+    loft(rows,lambda i,j:[carbon,gold,ivory,white,white,dark,carbon,carbon][i])
     for side in (-1,1):
-        for j in range(4):
-            rows=[]
-            for t in (.148+j*.16, .292+j*.16):
-                y=(.08,.19,.29)[model]*t**5
-                z=.208+(.06,.17,.29)[model]*t*t
-                rows.append([(t*span*side,y+h,z+d) for h,d in [(-.035,-.022),(.035,-.022),(.035,.013),(-.035,.013)]])
-            loft(rows,red)
+        loft([[(side*(span+d),rise+h,z+.093) for h,z in [(-.171,-.222),(.059,-.164),(.178,.261),(.102,.239),(-.094,.108)]]
+              for d in (-.016,.014)],lambda i,j: gold if i==1 else white)
+        along([(side*(span+.017),rise-.101,-.061),(side*(span+.018),rise+.015,.044),(side*(span+.017),rise+.108,.194)],
+              [.003,.021,.002],ivory,6)
+    def painted_wing(color,index):
+        if color==white and index<25*8:
+            return 3.01+.98*abs(index//8-12)/12, (5-index%8)*.5
+        return finish_surface(color,index)
+    finish(f'wing{model}',True,painted_wing)
+    for side in (-1,1):
+        along([(side*t*span,.017+rise*t**4,.184+.093*t*t) for t in (.13,.49,.73,.933)],[.006,.016,.014,.007],red,6)
     finish(f'stop{model}')
+
+
+for model,spec in enumerate(('gale','blaze','aero')):
+    settings=(root/f'src/kart/{spec}.tres').read_text(encoding='utf-8')
+    chassis(model,float(re.search(r'nose_width = ([.\d]+)',settings)[1]),float(re.search(r'wing_height = ([.\d]+)',settings)[1]))
+    spoiler(model)
+
 
 # Ribbed silk lantern with brass fittings, a tassel and curved pagoda cap.
 turn([(-.42,.023),(.28,.029),(.34,.072),(.38,.078)],dark)
@@ -241,28 +279,49 @@ turn([(.743,.186),(.764,.192),(.782,.126),(.84,.043),(.861,.012)],lambda i,j:gol
 turn([(.85,.029),(.88,.035),(.924,.005)],gold)
 finish('lantern', True)
 
-# Asymmetric strata and contour-following rice paddies.
-for terrace in (False,True):
-    levels=[(-.5,.04),(-.33,.25),(-.17,.3),(.18,.44),(.4,.52),(.49,.46)]
-    if terrace:
-        levels=[(-6.2,1.5),(-4.9,4.95),(-3.95,5.76),(-3.86,5.72),(-3.85,4.8),(-2.95,4.85),(-2.84,4.72),(-2.83,3.91),(-1.83,3.93),(-1.7,3.77),(-1.69,2.91),(-.74,2.93),(-.65,2.79)]
-    rings=[]
-    for j,(h,r) in enumerate(levels):
-        row=[]
-        for i in range(22):
-            a=i*tau/22
-            radius=r*(1+.112*sin(3*a)+.078*cos(5*a)+(.018 if terrace else .084)*cos(9*a+j*.49))
-            row.append((radius*cos(a),h+(.09 if terrace else .031)*sin(a*5.0),radius*sin(a)*1.16))
-        rings.append(row)
-    def terrain_color(i,j):
-        if terrace:
-            return ('87ae5c','bcbe65','508450')[j%3] if j%3!=1 else ('5e7650','5b754c')[i%2]
-        return ('858692','afbdba','b9c6c2','e0e5d2','f4f4ee')[j]
-    loft(rings,terrain_color)
-    finish('paddies' if terrace else 'crag')
+# UV.x above 1 selects a painted material in scenery.gdshader.
+rings=[]
+for j,(h,r) in enumerate([(-.5,.25),(-.29,.34),(-.14,.43),(.14,.48),(.32,.51),(.46,.49),(.497,.392)]):
+    row=[]
+    for i in range(24):
+        a=i*tau/24
+        radius=r*(1+.126*sin(3*a)+.078*cos(5*a)+.096*cos(9*a+j*.39))
+        row.append((radius*cos(a),h+.022*sin(a*5.0),radius*sin(a)*1.16))
+    rings.append(row)
+loft(rings,lambda i,j: ('7888a1','97a4b3','b3c0d1','cfe1e3','e0e5d2','f4f4ee')[j])
+finish('crag',False,lambda color,i:(abs((i%12)/6-1),.5-verts[i][2]))
 
-turn([(-.5,.39),(.16,.51),(.31,.4),(.5,.01)],lambda i,j:('aff8ff','94c9f8','deffff')[i%3],6)
-finish('crystal')
+# A shared jade and ivory rostrum, scaled to the three award heights.
+profile=[(0,2.39),(.05,2.39),(.091,2.31),(.145,2.26),(.19,2.27),(.79,2.27),
+         (.816,2.29),(.87,2.375),(.907,2.39),(.94,2.38),(.993,2.31),(1,2.16),(1,1.99)]
+turn(profile,lambda i,j:[gold,dark,'edd5b4',gold,white,gold,'dfc49a',gold,dark,gold,'f9ead1',gold][j],96)
+inks[-1]='faf1dc'
+finish('podium',False,lambda c,i:(3.01+.98*abs(i%16-8)/8,1-(verts[i][2]-.19)/.6) if c==white else (0,0))
+
+# Lotus finials, decorated bridge panels and a draped silk course pennant.
+turn([(-.15,.39),(-.08,.41),(-.04,.317),(.02,.23),(.105,.278),(.202,.172),(.26,.02)],
+     lambda i,j: (dark,gold,'ece4cb',gold,'ffce64','fff5bd')[j],8)
+finish('finial',True)
+loft([[(x,y,z) for y,z in [(-.5,-.5),(-.5,.5),(.5,.5),(.5,-.5)]] for x in (-.5,.5)],white)
+finish('balustrade',False,lambda c,i:(3.1+(.69 if i%4 in (1,2) else 0),.64 if i%4<2 else .29))
+rows=[]
+for j in range(6):
+    t=j/5
+    rows.append([(x,1.49-2.94*t-.27*t**4*(1-abs(x)/.7),d+.111*sin(t*9.0)) for x,d in
+                 [(-.682,-.036),(0,-.063),(.682,-.036),(.682,.036),(0,.053),(-.682,.036)]])
+loft(rows,white)
+finish('pennant',False,lambda c,i:(3.49+verts[i][0]*.702,(i//6)*.2))
+
+# A collectible jade lotus with an openwork gold cage.
+turn([(-.61,.012),(-.38,.289),(.06,.43),(.48,.29),(.68,.018)],'37ecc9',10)
+for k in range(6):
+    a=k*tau/6
+    along([(r*cos(a),y,r*sin(a)) for r,y in [(0,-.74),(.19,-.53),(.54,-.14),(.59,.21),(.26,.51),(.12,.64)]],
+          [.021,.066,.048,.021,.037,.018],gold,6)
+for h in (-.52,.56):
+    turn([(h-.06,.29),(h,.35),(h+.06,.29)],gold,12)
+finish('relic',True)
+
 turn([(-3.4,.043),(.12,.046)],wood,8)
 turn([(-.56,1.84),(-.42,1.68),(-.16,.91),(.035,.043)],lambda i,j: 'ea463b' if i%2 else 'f56f47',20)
 for j in range(10):
@@ -287,7 +346,12 @@ for x in (-1.09,1.09):
 finish('bridge')
 
 # Tapered beacon and the battened, cambered sails of a junk.
-turn([(-1,2.36),(1,1.9),(3.1,1.73),(5.1,1.55),(7.1,1.38),(9.1,1.22),(10.7,1.06)],lambda i,j:'fff0d9' if j%2 else 'bb4431',16)
+turn([(-1,2.36),(1,1.9),(3.1,1.73),(5.1,1.55),(7.1,1.38),(9.1,1.22),(10.7,1.06)],'fff0d9',16)
+for h,r in [(1,1.94),(5.1,1.59),(9.1,1.26)]:
+    turn([(h-.24,r),(h-.12,r+.14),(h,r+.15),(h+.09,r)],lambda i,j:gold if j==1 else '8d4432',16)
+    for k in range(8):
+        a=k*tau/8
+        turn([(h+.05,.049),(h+1.34,.06),(h+1.52,.021)],dark,5,r*cos(a),r*sin(a))
 turn([(10.6,1.08),(10.98,1.84),(11.26,1.86),(11.28,1.05),(12.98,1.05),(13.07,1.7),(13.38,1.24),(14.34,.08)],lambda i,j:('684038',gold,'85432e','ffdc76',gold,'9e3c35','c94838')[j])
 for i in range(8):
     turn([(11.24,.073),(13.1,.073)],dark,5,1.04*cos(i*tau/8),1.04*sin(i*tau/8))
@@ -310,7 +374,8 @@ for sign in (-1,1):
         along(row,.052,wood,4)
         rows.append(row+[(x-.057,a,b) for x,a,b in reversed(row)])
     loft(rows,lambda i,j: ('ca4024','e95228')[j%2] if sign>0 else ('ffe7ae','f7d091')[j%2])
-finish('junk')
+finish('junk',False,lambda c,i: (4.49+max(-.47,min(.47,(verts[i][1]+1.95)*.23)),1-(verts[i][2]-1.75)/8.1)
+       if c in ('ca4024','e95228') else (0,0))
 
 # The dragon follows a double helix around a jade column. Taper the tail, jaw and horns.
 path=[(-1.11*cos(i*pi/14),1.91+i*.13,1.11*sin(i*pi/14)) for i in range(57)]
@@ -329,45 +394,48 @@ for h in [-12,-10,1.8,10.7,11.7]:
     turn([(h-.27,.92),(h-.16,1.08),(h+.16,1.08),(h+.27,.92)],gold)
 turn([(11.96,2.23),(12.24,2.22),(12.58,1.54),(14.45,.23),(14.82,.1)],lambda i,j:gold if j in (0,3) else dark)
 turn([(-16,.092),(-12,1.27)],gold)
-finish('dragon')
+finish('dragon',True,lambda c,i: (5.48+verts[i][0]*.575,(11-verts[i][2])*.214) if c=='b2dacf' else (0,0))
 
 # Leather-wrapped yoke, fitted at the rig's two 28 cm grip targets.
 rows = []
 for i in range(33):
     a = i*tau/32
-    rows.append([((.28+.036*cos(b))*cos(a), (.28+.036*cos(b))*sin(a), .039*sin(b))
+    rows.append([((.28+.036*cos(b))*cos(a), (.213+.036*cos(b))*sin(a), .039*sin(b))
                  for b in [k*tau/8 for k in range(8)]])
 loft(rows, lambda i,j: gold if j in (3,12,19,28) else '101627', caps=False)
 for side in (-1,1):
-    along([(0,0,0), (.17*side,-.04,0), (.274*side,0,0)], [.074,.035,.043],gold,8)
-    along([(0,-.08,0),(.1*side,-.23,0)], [.034,.02],dark,6)
+    along([(0,0,0), (.17*side,-.04,0), (.274*side,0,0)], [.074,.035,.043],steel,8)
+    along([(0,-.08,0),(.1*side,-.18,0)], [.034,.02],dark,6)
 along([(0,0,-.07),(0,0,-.04),(0,0,.04),(0,0,.071)], [.058,.093,.093,.071],gold,16)
-along([(0,0,-.083),(0,0,.082)], .052,jade,16)
+along([(0,0,-.106),(0,0,-.092),(0,0,-.064),(0,0,.064),(0,0,.092),(0,0,.106)], [.016,.047,.059,.059,.047,.016],jade,16)
 finish('steering', True, finish_surface)
 
 # The full tyre, brake disc and paired swept spokes rotate about the X axle.
-for model,count in enumerate((10,6,8)):
+for model,count in enumerate((10,12,14)):
     spec = ('gale', 'blaze', 'aero')[model]
     settings = (root/f'src/kart/{spec}.tres').read_text(encoding='utf-8')
     hub = re.search(r'hub_color = "(\w+)"',settings)[1]
     for half,side in enumerate((-1,1)):
-        profile = [(-.22,.29),(-.225,.368),(-.203,.394),(-.167,.4),(.167,.4),(.211,.391),
-                   (.236,.379),(.236,.354),(.239,.342),(.249,.337),(.249,.325),(.24,.304),
-                   (.21,.283),(.205,.265),(.215,.254),(.217,.13),(.294,.126),(.302,.103),(.309,.082),(.312,.069)]
-        inks_by_ring = ['101627']*2 + ['212738']*3 + ['101627']*3 + [gold,hub,hub,gold,dark,gold,'9b9083',dark,gold,hub,jade]
-        loft([[(side*x,r*cos(i*tau/28),r*sin(i*tau/28)) for i in range(28)] for x,r in profile],
-             lambda i,j: '101627' if j==14 and i%2 else inks_by_ring[j])
-        inks[-1] = jade
+        profile = [(-.21,.287),(-.217,.363),(-.192,.389),(-.161,.4),(.161,.4),(.201,.391),
+                   (.229,.375),(.236,.347),(.236,.303),(.236,.291),(.239,.277),(.234,.269),
+                   (.167,.256),(.145,.233),(.151,.196),(.153,.106),(.21,.085),(.244,.062),(.246,.042)]
+        bands=[rubber]*2+['212738']*3+[rubber]*3+[steel,hub,gold,steel,rubber,carbon,'424252',carbon,steel,gold]
+        loft([[(side*x,r*cos(i*tau/32),r*sin(i*tau/32)) for i in range(32)] for x,r in profile],lambda i,j: bands[j])
+        inks[-1]=jade
+        # Inner lip and ventilated disc remain visible from the driver's side.
+        lip=[(-.211,.294),(-.221,.279),(-.222,.262),(-.188,.254),(-.185,.162),(-.212,.098),(-.226,.076)]
+        loft([[(side*x,r*cos(i*tau/32),r*sin(i*tau/32)) for i in range(32)] for x,r in lip],
+             lambda i,j:[hub,gold,steel,carbon if i%4 else steel,steel,hub][j],caps=False)
         for i in range(count):
             angle=tau*i/count
-            for sign in (-1,1):
-                rows=[]
-                for k in range(5):
-                    t=k/4
-                    a=angle+side*(.32*t*t+sign*.145*t)
-                    r=.117+.18*t
-                    rows.append([(side*(.286+.016*cos(t*pi)+.013*cos(j*tau/5)),r*cos(a)-sin(a)*.024*sin(j*tau/5),r*sin(a)+cos(a)*.024*sin(j*tau/5)) for j in range(5)])
-                loft(rows,gold if sign>0 else 'ba8849')
+            rows=[]
+            for r,x,w in [(.04,.217,.042),(.096,.217,.033),(.174,.206,.022),(.235,.216,.024),(.278,.219,.031)]:
+                a=angle+side*(.5+.22*model)*r
+                rows.append([(side*(x+dx),r*cos(a)-sin(a)*w*f,r*sin(a)+cos(a)*w*f) for dx,f in
+                             [(-.022,-1),(.011,-1),(.018,-.75),(.018,.75),(.011,1),(-.022,1)]])
+            loft(rows,lambda k,j: gold if k in (1,3) else hub if k==2 else carbon)
+            y,z=.074*cos(angle),.074*sin(angle)
+            along([(side*.226,y,z),(side*.243,y,z)],.011,hub,6)
         finish(f'wheel{model}_{half}', True, finish_surface)
 
 # A modular storey with lattice windows, bracket arms and vermilion pillars.
@@ -457,22 +525,22 @@ for side in range(4):
     along([(x,y,z) for x,y,z in rows[0][6:1:-1]]+[(1.07*(-cos(a)-sin(a)),2.25,1.07*(-sin(a)+cos(a)))], [.019,.018,.018,.019,.022,.004],gold,6)
 finish('eaves')
 
-for i in range(6):
-    a=tau*i/6
+for i in range(4):
+    a=tau*i/4
     def blade(x,y,z):
         return (cos(a)*x-sin(a)*y, sin(a)*x+cos(a)*y,z)
     along([blade(0,0,0),blade(0,8.6,.04)],.127,gold,6)
     rows=[]
     for j in range(5):
         t=j/4
-        w=1.14+1.1*t
+        w=1.48+1.32*t
         y=2.2+5.9*t
         row=[blade(w*k/6,y+.35*k/6,.42*sin(pi*k/6)+.19*k/6) for k in range(7)]
         rows.append(row+[(x,b,c-.076) for x,b,c in reversed(row)])
         along(row,.065,gold,4)
     loft(rows,lambda i,j: gold if i in (0,5,7,12) else ('35866c','56ac88')[j%2])
 along([(0,0,-.48),(0,0,.35),(0,0,.46),(0,0,1.18)],[1.18,1.39,1.21,.27],lambda i,j:gold if j<2 else jade,18)
-finish('rotor')
+finish('rotor',False,lambda c,i:(6,0) if c in ('35866c','56ac88') else (0,0))
 
 turn([(-.25,.32),(.34,.31),(.47,.21),(1.3,.16),(1.43,.35),(1.56,.42),(1.62,.27)],'6c827a',8)
 turn([(1.61,.31),(2.13,.31)],'ffdf87',6)

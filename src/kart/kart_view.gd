@@ -41,10 +41,10 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 	scale = Vector3.ONE * Motor.KART_SCALE
 	if not finish.shader:
 		finish.shader = preload("res://src/visual/jade.gdshader")
-		finish.set_shader_parameter("mountains", preload("res://assets/world/clouds.png"))
+		finish.set_shader_parameter("filigree", preload("res://assets/world/filigree.png"))
 	add_child(chassis)
 	chassis.add_child(fire)
-	fire.position.z = 1.61
+	fire.position.z = 1.484
 	fire.visible = false
 	build_shell(model, paint)
 	build_aero(model, paint)
@@ -92,7 +92,7 @@ func _init(paint: String, model: int, helmet: int, label: String, ghost := false
 		add_child(name_tag)
 	if not assemblies.has("boost"):
 		for side in [-1, 1]:
-			part(Vector3(0.55 * side, 0.4, 1.0), Vector3(0.36, 2.0, 0.36), ICE, "jet", Vector3(PI / 2, 0, 0), fire)
+			part(Vector3(0.515 * side, 0.39, 1.0), Vector3(0.36, 2.0, 0.36), ICE, "jet", Vector3(PI / 2, 0, 0), fire)
 	var jets: MeshInstance3D = combine(fire, "boost")
 	jets.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	casters = find_children("*", "MeshInstance3D", true, false)
@@ -181,15 +181,6 @@ func build_shell(model: int, paint: String):
 	var shell := MeshInstance3D.new()
 	shell.mesh = painted_mesh("body%d" % model, "shell_%d_%s" % [model, paint], paint)
 	chassis.add_child(shell)
-	var slope := atan2(0.23, 0.57)
-	var seat := Vector3(0, 0.735, -1.035)
-	var normal := Vector3.UP.rotated(Vector3.RIGHT, -slope)
-	var crest := Sprite3D.new()
-	crest.texture = preload("res://assets/branding/icon.png")
-	crest.pixel_size = 0.0015
-	crest.position = seat + normal * 0.046
-	crest.rotation.x = -PI / 2 - slope
-	chassis.add_child(crest)
 
 
 func build_aero(model: int, paint: String):

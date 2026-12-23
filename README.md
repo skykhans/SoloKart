@@ -61,14 +61,14 @@ node ./tools/accounts.mjs
 ```powershell
 blender -b --factory-startup --python-exit-code 1 -P tools/driver_costume.py
 godot --headless --path . --script tools/build_characters.gd
-blender -b --factory-startup --python-exit-code 1 -P tools/workshop.py -- releases/1.12.0-art-preview/Workshop.blend
+blender -b --factory-startup --python-exit-code 1 -P tools/workshop.py -- releases/1.12.0-lingyun-preview/Workshop.blend
 godot --headless --path . --import
 ```
 
-只改赛车或场景时可在 Blender 编辑模式下修改原网格。保留对象名、`Pigment` 顶点色及 `Surface` UV。车身白色区域用于更换涂装，车辆 UV 的两个分量分别控制粗糙度和金属度。使用以下命令从已编辑工程回导静态模型库，展示位置和重复实例会被排除。五位车手使用独立 GLB，服饰按骨骼局部坐标构建，修改后走上面的完整流程。
+只改赛车或场景时可在 Blender 编辑模式下修改原网格。保留对象名、`Pigment` 顶点色及 `Surface` UV。车身白色区域用于更换涂装，车辆 UV.x 小于 1 的区域编码材质类型，UV.y 区分金属。UV.x 的整数部分为 2、3 时分别映射 `assets/world/filigree.png` 的象牙羽纹与青玉云纹，下半幅用于生成车手的丝绸与发丝贴图。实时光照和换色由 Godot 着色器完成。使用以下命令从已编辑工程回导静态模型库，展示位置和重复实例会被排除。五位车手使用独立 GLB，服饰按骨骼局部坐标构建，修改后走上面的完整流程。
 
 ```powershell
-blender -b releases/1.12.0-art-preview/Workshop.blend --python-exit-code 1 -P tools/workshop.py
+blender -b releases/1.12.0-lingyun-preview/Workshop.blend --python-exit-code 1 -P tools/workshop.py
 godot --headless --path . --import
 ```
 

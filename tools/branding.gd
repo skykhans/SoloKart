@@ -27,27 +27,27 @@ func _blur_alpha(src: Image, radius: int) -> Image:
 func _initialize():
 	var base := "res://assets/branding/"
 	var splash := Image.new()
-	var bg_bytes := FileAccess.get_file_as_bytes("res://tools/splash_bg.jpg")
-	if bg_bytes.is_empty() or splash.load_jpg_from_buffer(bg_bytes):
+	var bg_bytes := FileAccess.get_file_as_bytes("res://assets/ui/home.png")
+	if bg_bytes.is_empty() or splash.load_png_from_buffer(bg_bytes):
 		quit(1)
 		return
 	splash.convert(Image.FORMAT_RGBA8)
 	splash.resize(1920, 1080, Image.INTERPOLATE_LANCZOS)
-	var icon := Image.load_from_file("res://tools/sword.png")
-	if not icon:
+	var icon := Image.new()
+	if icon.load_png_from_buffer(FileAccess.get_file_as_bytes("res://tools/sword.png")):
 		quit(1)
 		return
 	icon.resize(256, 256, Image.INTERPOLATE_LANCZOS)
-	var logo := Image.load_from_file(base + "logo.png")
-	if not logo or icon.save_png(base + "icon.png"):
+	var logo := Image.new()
+	if logo.load_png_from_buffer(FileAccess.get_file_as_bytes(base + "logo.png")) or icon.save_png(base + "icon.png"):
 		quit(1)
 		return
-	logo.resize(1024, roundi(1024.0 * logo.get_height() / logo.get_width()), Image.INTERPOLATE_LANCZOS)
+	logo.resize(850, roundi(850.0 * logo.get_height() / logo.get_width()), Image.INTERPOLATE_LANCZOS)
 	var pad := 16
 	var padded := Image.create(logo.get_width() + pad * 2, logo.get_height() + pad * 2, false, Image.FORMAT_RGBA8)
 	padded.blit_rect(logo, Rect2i(Vector2i.ZERO, logo.get_size()), Vector2i(pad, pad))
 	var shadow := _blur_alpha(padded, 8)
-	var dst := Vector2i((splash.get_width() - logo.get_width()) / 2, int(splash.get_height() * 0.23) - logo.get_height() / 2)
+	var dst := Vector2i((splash.get_width() - logo.get_width()) / 2, int(splash.get_height() * 0.17) - logo.get_height() / 2)
 	splash.blend_rect(shadow, Rect2i(Vector2i.ZERO, shadow.get_size()), dst - Vector2i(pad, pad - 5))
 	splash.blend_rect(logo, Rect2i(Vector2i.ZERO, logo.get_size()), dst)
 	splash.convert(Image.FORMAT_RGB8)

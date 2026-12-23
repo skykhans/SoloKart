@@ -9,7 +9,7 @@ varying float filament;
 void vertex() {
 	float t = VERTEX.z * 0.5;
 	float side = sign(VERTEX.x);
-	vec2 nozzle = vec2(0.55 * side, 0.4);
+	vec2 nozzle = vec2(0.515 * side, 0.39);
 	float phase = t * 22.0 - TIME * 19.0;
 	float pulse = 0.5 + 0.5 * sin(phase);
 	distance_along = t;

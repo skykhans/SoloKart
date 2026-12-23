@@ -57,6 +57,7 @@ static func scenery_mesh(kind: String) -> Mesh:
 		var strip := BoxMesh.new()
 		var energy := ShaderMaterial.new()
 		energy.shader = preload("res://src/visual/boost.gdshader")
+		energy.set_shader_parameter("silk", preload("res://assets/world/filigree.png"))
 		strip.material = energy
 		variants[kind] = strip
 		return strip
@@ -155,8 +156,8 @@ func roadside(world, route: int, foot: Vector3, frame: Basis, side: int, index: 
 				var arch := base + out * 5.2
 				world.part(arch, Vector3.ONE, "ffffff", "bridge", yaw)
 				for end in [-1,1]:
-					world.part(arch+frame.z*end*6-Vector3.UP*5,Vector3(5,10,6),"716261","crag")
-			world.part(base - Vector3.UP * 3.8, Vector3(5, 8, 6), "45655a", "crag", yaw)
+					world.part(arch + frame.z * end * 6 - Vector3.UP * 18, Vector3(6,36,7),"716261","crag")
+			world.part(base - Vector3.UP * 19.6, Vector3(6.2, 40, 8), "45655a", "crag", yaw)
 			plant(world, base, 3 if blossom else int(index % 3 == 1), high + 2.6, index)
 			if index % 3 != 1:
 				plant(world, base + frame.z * 2.3 - out * 0.9, 3 if blossom else 1, high * 0.85, index+2)
@@ -173,14 +174,13 @@ func roadside(world, route: int, foot: Vector3, frame: Basis, side: int, index: 
 			world.part(post + Vector3.UP * 5.3, Vector3(3.6, 0.28, 0.35), WOOD, "box", yaw)
 			for j in [-1, 1]:
 				var lamp: Vector3 = post + out * j * 1.35 + Vector3.UP * 4.15
-				world.part(lamp, Vector3(0.24, 2.4, 0.24), GOLD, "wheel")
-				world.part(lamp, Vector3(1.14, 1.56, 1.14), "ed4824", "ball")
-				world.part(lamp, Vector3(1.16, 0.18, 1.16), "ffce60", "wheel")
+				world.part(lamp - Vector3.UP * 2.35, Vector3(4.0, 3.8, 4.0), "ffffff", "lantern", yaw)
 		2:
-			world.part(base - Vector3.UP * 5, Vector3(5.8, 10, 6), "46628a", "crag", yaw)
+			world.part(base - Vector3.UP * 12.1, Vector3(5.8, 25, 6), "46628a", "crag", yaw)
 			plant(world, base, 2, high + 4.3, index)
 			plant(world, base + frame.z * 1.9 - out, 2, high + 0.5, index + 2)
 		4:
+			world.part(base + out - Vector3.UP * 15.8, Vector3(7,32,8), "a28d68", "crag", yaw)
 			plant(world, base + out * 2.0, 4, high + 1.7, index)
 			world.part(base, Vector3.ONE, "ffffff", "dragon", Vector3.UP*(yaw.y + (PI if side<0 else 0.0)))
 		5:
@@ -189,7 +189,7 @@ func roadside(world, route: int, foot: Vector3, frame: Basis, side: int, index: 
 				world.part(bug,Vector3.ONE,"aeffff","firefly")
 			if index%3 != 0:
 				world.part(base + out * 2.5, Vector3.ONE, "ffffff", "ruin", yaw)
-			world.part(base - Vector3.UP * 4, Vector3(6.4, 9, 7.4), "394f8b", "crag", yaw)
+			world.part(base - Vector3.UP * 12.1, Vector3(6.4, 25, 7.4), "394f8b", "crag", yaw)
 			plant(world, base, 5, high + 3.6, index)
 			plant(world, base + frame.z * 2.1 - out, 5, high * 0.9, index + 2)
 
@@ -226,5 +226,3 @@ func garden(world, p: Vector3, out: Vector3, along: Vector3, i: int, peach: bool
 		var tip := p + along*2.35 + Vector3.UP*3.4
 		world.part(tip, Vector3.ONE, "ffffff" if i%3 else "ffc594", "parasol", Vector3(0.1,i,0.11))
 		return
-	if i % 3:
-		world.part(p + out*5.7, Vector3.ONE*(0.92+0.13*sin(i)), "ffffff", "paddies", Vector3.UP*i)

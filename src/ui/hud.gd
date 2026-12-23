@@ -8,6 +8,7 @@ const COURSES = preload("res://assets/ui/courses.png")
 const ACCENTS := ["97efae", "ffb974", "a2eaff", "ffafc3", "ffdf91", "a2acff"]
 var reward_time := 0.0
 const HOME = preload("res://assets/ui/home.png")
+const NIGHT_PANEL = preload("res://assets/ui/night_panel.png")
 const CLOUD_PANEL = preload("res://assets/ui/cloud_panel.png")
 const SEALS = preload("res://assets/ui/seals.png")
 const CREST = preload("res://assets/branding/icon.png")
@@ -189,7 +190,7 @@ const RULE := Color("77a6b775")
 const BLUE := Color("07677b")
 const INK := Color("122f48")
 const DIM := Color("496375")
-const NIGHT := Color("09233bea")
+const NIGHT := Color("0d2543eb")
 const GILT := Color("ffda91")
 const JADE := Color("71f1da")
 const MIST := Color("c7e5f1")
@@ -288,16 +289,20 @@ func box(x, y, w, h, color = CLOUD, radius := 8, border := RULE):
 	if not styles.has(key):
 		var style := StyleBoxFlat.new()
 		style.bg_color = color
-		style.set_corner_radius_all(radius)
+		style.set_corner_radius_all(mini(radius, 5) if color == NIGHT else radius)
 		if border.a > 0:
 			style.set_border_width_all(1)
-			style.border_color = border
+			style.border_color = Color("e7ba72b2") if color == NIGHT else border
 		if color == CLOUD:
 			style.shadow_color = Color("15395e40")
 			style.shadow_size = 6
 			style.shadow_offset = Vector2(0, 2)
 		styles[key] = style
 	draw_style_box(styles[key], Rect2(x, y, w, h))
+	if color == NIGHT and h >= 58 and w >= 140:
+		for edge in [x + 13, x + w - 13]:
+			_diamond(Vector2(edge, y + 1), 3, GILT)
+			_diamond(Vector2(edge, y + h - 1), 3, GILT)
 
 
 func _diamond(center: Vector2, r: float, color: Color):
@@ -945,7 +950,8 @@ func menus():
 		height = maxi(278, height + 42)
 	var top := (666 - height) / 2 if not right else 36
 	if page == "home":
-		box(32, 30, width, 616, NIGHT, 16, Color("a6cbd8"))
+		draw_texture_rect(NIGHT_PANEL, Rect2(32, 30, width, 616), false)
+		draw_rect(Rect2(46, 540, width-28, 93), Color("0c294899"))
 		draw_texture_rect(LOGO, Rect2(54, 36, 288, 96), false)
 		divider(54, 342, 550)
 		for side in [-1,1]:
@@ -1115,7 +1121,8 @@ func _draw_track_panel(g, practice: bool):
 	var track = g.world.track
 	var x := 880
 	var center := Vector2(1064, 464)
-	box(x, 146, 368, 508, NIGHT, 14, RULE)
+	draw_texture_rect(NIGHT_PANEL, Rect2(x, 146, 368, 508), false)
+	draw_rect(Rect2(x+10, 534, 348, 106), Color("0c2948af"))
 	course_art(track.index,Rect2(x+10,156,348,144))
 	text(x + 22, 343, track.title(), 30, Color.WHITE, false, 0, title_font)
 	text(x + 256, 341, "%.2f km" % (track.length_m / 1000), 17, GILT)

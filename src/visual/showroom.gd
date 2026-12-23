@@ -1,7 +1,7 @@
 extends "res://src/visual/geometry.gd"
 
 const CENTER := Vector3(0, 100, 9)
-const RIDER := Vector3(-1.18, 0, -0.82)
+const RIDER := Vector3(-1.06, 0, -0.84)
 var backdrop := Environment.new()
 var stone := ShaderMaterial.new()
 var petals := MultiMeshInstance3D.new()
@@ -20,12 +20,12 @@ func _init():
 	horizon.material_override = sky
 	add_child(horizon)
 	backdrop.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	backdrop.ambient_light_color = Color("ffece0")
-	backdrop.ambient_light_energy = 0.57
+	backdrop.ambient_light_color = Color("d6dffc")
+	backdrop.ambient_light_energy = 0.53
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-48, -38, 0)
-	key.light_color = Color("fffaf3")
-	key.light_energy = 0.39
+	key.light_color = Color("fff0d8")
+	key.light_energy = 0.51
 	add_child(key)
 	var disk := CylinderMesh.new()
 	disk.radial_segments = 96
@@ -36,22 +36,9 @@ func _init():
 	platform.mesh = disk
 	platform.position.y = -0.09
 	stone.shader = preload("res://src/visual/terrace.gdshader")
+	stone.set_shader_parameter("surfaces", preload("res://assets/world/surfaces.png"))
 	platform.material_override = stone
 	add_child(platform)
-	var lamps := MultiMesh.new()
-	lamps.transform_format = MultiMesh.TRANSFORM_3D
-	lamps.mesh = workshop("lantern")
-	lamps.instance_count = 9
-	for i in lamps.instance_count:
-		var a := TAU * i / lamps.instance_count
-		lamps.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(sin(a), 0, cos(a)) * 3.65))
-	var lanterns := MultiMeshInstance3D.new()
-	lanterns.multimesh = lamps
-	var silk := StandardMaterial3D.new()
-	silk.vertex_color_use_as_albedo = true
-	silk.vertex_color_is_srgb = true
-	lanterns.material_override = silk
-	add_child(lanterns)
 	var flakes := MultiMesh.new()
 	flakes.transform_format = MultiMesh.TRANSFORM_3D
 	flakes.mesh = QuadMesh.new()

@@ -2,11 +2,10 @@ extends Node3D
 
 const DRIVER_FILES := ["lingyun", "canglan", "chiyu", "shuanghua", "kaykit_rogue"]
 const CROWN_FILES := ["jade_pin", "gold_crown"]
-const HAIR_COLORS := ["393248", "253659", "813432", "dbdef4", "42304c"]
+const HAIR_COLORS := ["363447", "253659", "813432", "d5daf4", "42304c"]
 const TRIM_COLORS := ["f5f2eb", "d8e8f2", "f5dfd5", "e6f2f5", "fff1d7"]
 const GOLD_COLOR := Color("d1a45c")
-const SKIN_COLOR := Color("f4c7a1")
-const LEATHER_COLOR := Color("3d271c")
+const LEATHER_COLOR := Color("211e2a")
 
 var skeleton: Skeleton3D
 var anim_player: AnimationPlayer
@@ -87,59 +86,40 @@ func bind_skeleton():
 
 func apply_materials(driver: int, paint: String, ghost: bool):
 	var d_idx := clampi(driver, 0, HAIR_COLORS.size() - 1)
-	var specs := {
-		"Mat_Robe_Primary": [Color(paint), 0.50, 0.0, true],
-		"Mat_Robe_Trim": [Color(TRIM_COLORS[d_idx]), 0.52, 0.0, true],
-		"Mat_Skin": [SKIN_COLOR, 0.62, 0.0, false],
-		"Mat_Hair": [Color(HAIR_COLORS[d_idx]), 0.62, 0.0, true],
-		"Mat_Metal_Gold": [GOLD_COLOR, 0.24, 0.56, true],
-		"Mat_Leather": [LEATHER_COLOR, 0.58, 0.0, false]
+	var fabrics := {
+		"Mat_Hair": [1, Color(HAIR_COLORS[d_idx])],
+		"Mat_Robe_Primary": [2, Color(paint)],
+		"Mat_Robe_Trim": [2, Color(TRIM_COLORS[d_idx])],
+		"Mat_Metal_Gold": [3, GOLD_COLOR],
+		"Mat_Ink": [4, Color("303551")],
+		"Mat_Leather": [4, LEATHER_COLOR]
 	}
 	for node in root_node.find_children("*", "MeshInstance3D", true, false):
 		var mesh_inst := node as MeshInstance3D
-		if mesh_inst.mesh:
-			if mesh_inst.find_blend_shape_by_name("blink") >= 0:
-				head_meshes.append(mesh_inst)
-			for s in mesh_inst.mesh.get_surface_count():
-				var surf_mat := mesh_inst.mesh.surface_get_material(s)
-				var mat_name := surf_mat.resource_name if surf_mat else ""
-				if specs.has(mat_name):
-					var entry: Array = specs[mat_name]
-					var tex: Texture2D = surf_mat.albedo_texture if surf_mat is BaseMaterial3D else null
-					var tint: Color = Color.WHITE if (tex != null and not entry[3]) else entry[0]
-					var coat := _make_mat(tint, entry[1], entry[2], tex)
-					if mat_name.begins_with("Mat_Robe"):
-						coat.rim_enabled = true
-						coat.rim = 0.24
-						coat.rim_tint = 0.68
-					elif mat_name == "Mat_Skin" and tex:
-						face = ShaderMaterial.new()
-						face.shader = preload("res://src/visual/smile.gdshader")
-						face.set_shader_parameter("skin", tex)
-						mesh_inst.set_surface_override_material(s, face)
-						continue
-					elif mat_name == "Mat_Hair":
-						coat.rim_enabled = true
-						coat.rim = 0.20
-						coat.rim_tint = 0.83
-						coat.metallic_specular = 0.09
-					elif mat_name == "Mat_Metal_Gold":
-						coat.emission_enabled = true
-						coat.emission = GOLD_COLOR * 0.26
-					mesh_inst.set_surface_override_material(s, coat)
+		if mesh_inst.find_blend_shape_by_name("blink") >= 0:
+			head_meshes.append(mesh_inst)
+		for s in mesh_inst.mesh.get_surface_count():
+			var mat := mesh_inst.mesh.surface_get_material(s) as BaseMaterial3D
+			if not mat:
+				continue
+			var kind := mat.resource_name
+			if kind == "Mat_Skin" and mat.albedo_texture:
+				face = ShaderMaterial.new()
+				face.shader = preload("res://src/visual/smile.gdshader")
+				face.set_shader_parameter("skin", mat.albedo_texture)
+				face.set_shader_parameter("eye_y", 0.44 if driver >= 3 else 0.407)
+				mesh_inst.set_surface_override_material(s, face)
+			elif fabrics.has(kind):
+				var entry: Array = fabrics[kind]
+				var coat := ShaderMaterial.new()
+				coat.shader = preload("res://src/visual/silk.gdshader")
+				coat.set_shader_parameter("fabric", entry[0])
+				coat.set_shader_parameter("tint", entry[1])
+				coat.set_shader_parameter("weave", mat.albedo_texture)
+				mesh_inst.set_surface_override_material(s, coat)
 		if ghost:
 			mesh_inst.transparency = 0.72
 			mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-
-func _make_mat(albedo: Color, rough: float, metal: float, tex: Texture2D = null) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = albedo
-	mat.albedo_texture = tex
-	mat.roughness = rough
-	mat.metallic = metal
-	mat.metallic_specular = 0.14 if metal == 0.0 else 0.5
-	return mat
 
 
 func attach_crown(helmet: int, ghost: bool):
@@ -160,7 +140,8 @@ func attach_crown(helmet: int, ghost: bool):
 		return
 	crown_node = packed.instantiate()
 	socket.add_child(crown_node)
-	crown_node.position.y = 0.052
+	crown_node.scale = Vector3.ONE * 0.73
+	crown_node.position.y = 0.077
 	if ghost:
 		for node in crown_node.find_children("*", "MeshInstance3D", true, false):
 			node.transparency = 0.72
@@ -231,7 +212,7 @@ func _aim_arm(upper: int, lower: int, hand: int, target_world: Vector3, side: fl
 	var reach := (arm.length_squared() - wrist.length_squared() + distance * distance) / (2 * distance)
 	var bend := Vector3(side * 0.55 + 0.34 * wheel_angle, -1, 0)
 	if standing:
-		bend = Vector3(side * 0.32, -0.8, 0.86)
+		bend = Vector3(side * 0.64, -0.64, 0.75)
 	bend = bend.slide(direction).normalized()
 	var elbow := direction * reach + bend * sqrt(maxf(0, arm.length_squared() - reach * reach))
 	var parent := skeleton.get_bone_global_pose(skeleton.get_bone_parent(upper)).basis.get_rotation_quaternion()
@@ -315,7 +296,7 @@ func update_pose(steer: float, speed: float, slip: float, nitro: bool, dt: float
 
 func stand(time: float, spot: Vector3, dt: float):
 	update_pose(0, 0, 0, false, dt, Vector3.ZERO, Vector3.ZERO, time)
-	position = spot + Vector3.UP * 0.16
+	position = spot + Vector3.UP * 0.393 * scale.y
 	rotation.y = -0.52
 	var phase := time * (1.45 + identity * 0.08) + identity
 	var wave := smoothstep(0.56, 0.94, sin(phase * 0.49))
@@ -323,12 +304,12 @@ func stand(time: float, spot: Vector3, dt: float):
 		var upper := skeleton.find_bone(leg + "UpperLeg")
 		var lower := skeleton.find_bone(leg + "LowerLeg")
 		var foot := skeleton.find_bone(leg + "Foot")
-		var pitch := -1.61 if leg == "Left" else -1.5
+		var pitch := -1.69 if leg == "Left" else -1.57
 		skeleton.set_bone_pose_rotation(upper, Quaternion(Vector3.RIGHT, pitch))
-		skeleton.set_bone_pose_rotation(lower, Quaternion(Vector3.RIGHT, -0.94 - pitch))
-		skeleton.set_bone_pose_rotation(foot, Quaternion(Vector3.RIGHT, 0.94))
+		skeleton.set_bone_pose_rotation(lower, Quaternion(Vector3.RIGHT, -0.82 - pitch))
+		skeleton.set_bone_pose_rotation(foot, Quaternion(Vector3.RIGHT, 0.82))
 	skeleton.set_bone_pose_rotation(spine_idx, Quaternion(Vector3.BACK, 0.018 * sin(phase)))
-	var hand := Vector3(-0.34, 0.58, 0.008).lerp(Vector3(-0.51 + 0.105 * sin(phase * 5), 1.65, -0.21), wave)
+	var hand := Vector3(-0.38, 0.58, -0.035).lerp(Vector3(-0.51 + 0.105 * sin(phase * 5), 1.65, -0.21), wave)
 	if identity in [1, 3]:
 		hand = Vector3(-0.25, 0.82, -0.11).lerp(Vector3(0.12, 1.2, -0.18), wave)
-	solve_grips(to_global(hand), to_global(Vector3(0.26, 0.70 + 0.02 * sin(phase), -0.128)), 0.0, true)
+	solve_grips(to_global(hand), to_global(Vector3(0.27, 0.83 + 0.015 * sin(phase), -0.16)), 0.0, true)

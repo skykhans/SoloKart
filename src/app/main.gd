@@ -1311,6 +1311,7 @@ func _process(dt):
 			var kart = world.karts[0]
 			kart.fire.visible = show_flame
 			if standing:
+				kart.rig.scale = Vector3.ONE * 1.15
 				kart.rig.stand(orbit, showroom.RIDER / Motor.KART_SCALE, dt)
 			else:
 				kart.pose(0.14 * sin(orbit * 0.9), 0, 0, 0, false, dt, Vector2.ZERO, false, orbit)
