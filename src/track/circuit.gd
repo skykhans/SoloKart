@@ -2,131 +2,166 @@ extends RefCounted
 
 # Track coordinates are (world x, world z). Positive angles turn right.
 const WIDTH := 9.0
+const KART_RADIUS := preload("res://src/kart/motor.gd").RADIUS
+const TAPER := 48.0
 const NAMES := ["风车谷", "落霞湾", "极光岭", "桃源渡", "九霄宫", "寒月渊"]
+const FEATURES := ["风车连环 S 弯", "海湾折返弯", "飞跃雪岭发卡弯", "花瓣环线", "云端阶梯弯", "月牙连环急弯"]
+# Apex distance and signed lane offset, in metres. Positive offsets move right.
+const BENDS := [
+	[Vector2(406, -0.8), Vector2(848, 1.2)],
+	[Vector2(310, 1.5), Vector2(645, -2), Vector2(1060, 2)],
+	[Vector2(329, 2.5), Vector2(515, -2), Vector2(1045, -3), Vector2(1388, 3)],
+	[Vector2(490, -2), Vector2(1050, -2.5), Vector2(1155, 2.5), Vector2(1710, -2)],
+	[Vector2(211, -3), Vector2(488, 3.5), Vector2(1042, -3), Vector2(1370, 3), Vector2(1615, 3.5), Vector2(1715, -3.5)],
+	[Vector2(255, 3), Vector2(440, 4), Vector2(585, -4), Vector2(843, 3.5), Vector2(1102, -4), Vector2(1484, 4), Vector2(1980, -4)]
+]
+const MIN_WIDTH := [15.0, 14.0, 12.0, 13.0, 11.0, 10.0]
+const DIFFICULTY := ["入门", "进阶", "困难", "进阶", "专家", "极限"]
 const ROUTES := [
 	[
 		Vector2(0, 0),
-		Vector2(0, -85),
-		Vector2(22, -145),
-		Vector2(95, -175),
-		Vector2(171, -142),
-		Vector2(210, -85),
-		Vector2(285, -72),
-		Vector2(335, -25),
-		Vector2(300, 37),
-		Vector2(217, 44),
-		Vector2(174, 80),
-		Vector2(193, 130),
-		Vector2(265, 154),
-		Vector2(279, 210),
-		Vector2(230, 248),
-		Vector2(130, 235),
-		Vector2(66, 190),
-		Vector2(7, 125),
-		Vector2(0, 65)
+		Vector2(0, -53),
+		Vector2(74, -95),
+		Vector2(35, -179),
+		Vector2(94, -230),
+		Vector2(169, -188),
+		Vector2(186, -101),
+		Vector2(262, -110),
+		Vector2(349, -70),
+		Vector2(335, 28),
+		Vector2(251, 61),
+		Vector2(165, 11),
+		Vector2(118, 77),
+		Vector2(204, 134),
+		Vector2(171, 224),
+		Vector2(65, 219),
+		Vector2(53, 151),
+		Vector2(-20, 114),
+		Vector2(0, 53)
 	],
 	[
 		Vector2(0, 0),
-		Vector2(0, -96),
-		Vector2(43, -154),
-		Vector2(162, -164),
-		Vector2(301, -155),
-		Vector2(349, -94),
-		Vector2(288, -40),
-		Vector2(145, -54),
-		Vector2(102, 0),
-		Vector2(152, 56),
-		Vector2(293, 57),
-		Vector2(350, 110),
-		Vector2(302, 204),
-		Vector2(173, 236),
-		Vector2(50, 204),
-		Vector2(0, 130)
+		Vector2(0, -53),
+		Vector2(-74, -115),
+		Vector2(-38, -205),
+		Vector2(72, -203),
+		Vector2(102, -76),
+		Vector2(192, -65),
+		Vector2(195, -166),
+		Vector2(263, -230),
+		Vector2(333, -167),
+		Vector2(289, -47),
+		Vector2(349, 18),
+		Vector2(421, 47),
+		Vector2(412, 140),
+		Vector2(308, 167),
+		Vector2(272, 63),
+		Vector2(179, 18),
+		Vector2(131, 96),
+		Vector2(192, 178),
+		Vector2(143, 262),
+		Vector2(28, 236),
+		Vector2(39, 129),
+		Vector2(0, 53)
 	],
 	[
 		Vector2(0, 0),
-		Vector2(0, -85),
-		Vector2(52, -160),
-		Vector2(115, -145),
-		Vector2(162, -76),
-		Vector2(221, -98),
-		Vector2(284, -164),
-		Vector2(347, -130),
-		Vector2(313, -6),
-		Vector2(240, 4),
-		Vector2(189, 40),
-		Vector2(243, 93),
-		Vector2(324, 126),
-		Vector2(303, 216),
-		Vector2(197, 214),
-		Vector2(124, 121),
-		Vector2(62, 208),
-		Vector2(-6, 190),
-		Vector2(0, 89)
+		Vector2(0, -63),
+		Vector2(-25, -137),
+		Vector2(79, -209),
+		Vector2(195, -206),
+		Vector2(117, -76),
+		Vector2(230, -29),
+		Vector2(255, -171),
+		Vector2(350, -212),
+		Vector2(380, -110),
+		Vector2(465, -53),
+		Vector2(402, 9),
+		Vector2(294, 55),
+		Vector2(412, 149),
+		Vector2(339, 211),
+		Vector2(232, 178),
+		Vector2(153, 190),
+		Vector2(170, 82),
+		Vector2(82, 68),
+		Vector2(64, 202),
+		Vector2(-45, 179),
+		Vector2(0, 63)
 	],
 	[
 		Vector2(0, 0),
-		Vector2(0, -100),
-		Vector2(45, -155),
-		Vector2(134, -134),
-		Vector2(180, -70),
-		Vector2(244, -88),
-		Vector2(310, -140),
-		Vector2(352, -60),
-		Vector2(296, 10),
-		Vector2(202, 14),
-		Vector2(142, 66),
-		Vector2(155, 132),
-		Vector2(243, 119),
-		Vector2(320, 105),
-		Vector2(349, 177),
-		Vector2(270, 228),
-		Vector2(145, 225),
-		Vector2(50, 183),
-		Vector2(0, 98)
+		Vector2(0, -52),
+		Vector2(-94, -90),
+		Vector2(-76, -192),
+		Vector2(18, -230),
+		Vector2(103, -151),
+		Vector2(114, -58),
+		Vector2(198, -65),
+		Vector2(213, -194),
+		Vector2(316, -202),
+		Vector2(364, -118),
+		Vector2(305, -37),
+		Vector2(235, -19),
+		Vector2(262, 67),
+		Vector2(366, 100),
+		Vector2(331, 200),
+		Vector2(242, 224),
+		Vector2(184, 140),
+		Vector2(90, 108),
+		Vector2(44, 184),
+		Vector2(-16, 227),
+		Vector2(-96, 152),
+		Vector2(0, 52)
 	],
 	[
 		Vector2(0, 0),
-		Vector2(0, -116),
-		Vector2(72, -157),
-		Vector2(150, -113),
-		Vector2(245, -154),
-		Vector2(339, -114),
-		Vector2(342, -33),
-		Vector2(274, 16),
-		Vector2(188, -5),
-		Vector2(111, 5),
-		Vector2(92, 70),
-		Vector2(157, 107),
-		Vector2(248, 80),
-		Vector2(324, 130),
-		Vector2(291, 210),
-		Vector2(166, 226),
-		Vector2(70, 202),
-		Vector2(0, 112)
+		Vector2(0, -78),
+		Vector2(38, -155),
+		Vector2(112, -147),
+		Vector2(97, -246),
+		Vector2(182, -294),
+		Vector2(267, -243),
+		Vector2(259, -146),
+		Vector2(370, -145),
+		Vector2(397, -43),
+		Vector2(316, 34),
+		Vector2(189, -64),
+		Vector2(79, -11),
+		Vector2(112, 76),
+		Vector2(222, 60),
+		Vector2(313, 122),
+		Vector2(277, 215),
+		Vector2(188, 145),
+		Vector2(102, 247),
+		Vector2(13, 207),
+		Vector2(80, 122),
+		Vector2(0, 78)
 	],
 	[
 		Vector2(0, 0),
-		Vector2(0, -104),
-		Vector2(61, -152),
-		Vector2(144, -170),
-		Vector2(217, -113),
-		Vector2(288, -118),
-		Vector2(351, -62),
-		Vector2(319, 8),
-		Vector2(228, 10),
-		Vector2(156, -42),
-		Vector2(102, 5),
-		Vector2(135, 66),
-		Vector2(218, 78),
-		Vector2(322, 116),
-		Vector2(338, 187),
-		Vector2(267, 225),
-		Vector2(184, 174),
-		Vector2(114, 186),
-		Vector2(55, 235),
-		Vector2(0, 166),
-		Vector2(0, 87)
+		Vector2(0, -67),
+		Vector2(-52, -132),
+		Vector2(24, -260),
+		Vector2(120, -194),
+		Vector2(225, -271),
+		Vector2(249, -104),
+		Vector2(371, -196),
+		Vector2(433, -73),
+		Vector2(377, 21),
+		Vector2(265, -14),
+		Vector2(207, -114),
+		Vector2(127, -85),
+		Vector2(170, 13),
+		Vector2(88, 57),
+		Vector2(153, 146),
+		Vector2(236, 78),
+		Vector2(302, 45),
+		Vector2(330, 157),
+		Vector2(250, 250),
+		Vector2(161, 254),
+		Vector2(78, 158),
+		Vector2(-29, 142),
+		Vector2(0, 67)
 	]
 ]
 const PROFILES := [
@@ -138,12 +173,12 @@ const PROFILES := [
 	preload("res://src/track/moon.tres")
 ]
 const SHORTCUTS := [
-	{"start": 180.0, "end": 265.0, "side": 1, "extra": 7.5},
-	{"start": 220.0, "end": 310.0, "side": -1, "extra": 7.5},
-	{"start": 300.0, "end": 390.0, "side": 1, "extra": 7.5},
-	{"start": 345.0, "end": 423.0, "side": -1, "extra": 8.0},
-	{"start": 520.0, "end": 620.0, "side": 1, "extra": 9.0},
-	{"start": 830.0, "end": 914.0, "side": -1, "extra": 8.5}
+	{"start": 184.0, "end": 270.0, "side": 1, "extra": 7.5},
+	{"start": 1280.0, "end": 1370.0, "side": -1, "extra": 7.5},
+	{"start": 660.0, "end": 756.0, "side": 1, "extra": 7.5},
+	{"start": 1440.0, "end": 1526.0, "side": -1, "extra": 8.0},
+	{"start": 574.0, "end": 666.0, "side": 1, "extra": 9.0},
+	{"start": 1212.0, "end": 1306.0, "side": -1, "extra": 8.5}
 ]
 var terrain: Resource
 var reversed := false
@@ -155,6 +190,8 @@ var heights := PackedFloat32Array()
 var index: int
 var points := PackedVector2Array()
 var sides := PackedVector2Array()
+var bends := PackedVector2Array()
+var sections := PackedVector2Array()
 var length_m := 0.0
 var step := 0.0
 var inv_step := 0.0
@@ -166,11 +203,13 @@ func _init(id := 0, rev := false):
 	reversed = rev
 	var anchors: Array = ROUTES[id]
 	var curve := Curve2D.new()
+	# Convert the closed cubic B-spline to Bezier segments with continuous curvature.
 	for i in anchors.size() + 1:
-		var handle: Vector2 = (anchors[(i + 1) % anchors.size()] - anchors[i - 1]) / 6.0
-		if i == 0 or i == anchors.size():
-			handle = Vector2(0, -24)
-		curve.add_point(anchors[i % anchors.size()], -handle, handle)
+		var prev: Vector2 = anchors[i - 1]
+		var next: Vector2 = anchors[(i + 1) % anchors.size()]
+		var point: Vector2 = (prev + 4 * anchors[i % anchors.size()] + next) / 6.0
+		var handle := (next - prev) / 6.0
+		curve.add_point(point, -handle, handle)
 	curve.bake_interval = 0.5
 	length_m = curve.get_baked_length()
 	var n := roundi(length_m / 16) * 8
@@ -212,8 +251,19 @@ func _init(id := 0, rev := false):
 		shortcut = base_sc.duplicate()
 	var sc_mid: float = (shortcut.start + shortcut.end) * 0.5
 	shortcut["pad"] = sc_mid
+	for bend: Vector2 in BENDS[id]:
+		bends.append(Vector2(length_m - bend.x, -bend.y) if reversed else bend)
+	if reversed:
+		bends.reverse()
 	for i in n:
 		sides.append((points[(i + 1) % n] - points[i - 1]).normalized().rotated(PI / 2))
+		var section := Vector2(0, WIDTH)
+		for bend in bends:
+			var gap := absf(i * step - bend.x)
+			if gap < TAPER:
+				section = section.lerp(Vector2(bend.y, MIN_WIDTH[id] * 0.5), 1.0 - smoothstep(12, TAPER, gap))
+				break
+		sections.append(section)
 
 
 func title() -> String:
@@ -225,10 +275,17 @@ func in_shortcut(s: float) -> bool:
 	return u >= shortcut.start and u <= shortcut.end
 
 
+# Main road centre offset and half-width, interpolated between mesh vertices.
+func road_at(s: float) -> Vector2:
+	var u := fposmod(s, length_m) * inv_step
+	var i := floori(u)
+	return sections[i % count].lerp(sections[(i + 1) % count], u - i)
+
+
 func lateral_limits(s: float) -> Vector2:
-	var base := WIDTH - 1.16
-	var low := -base
-	var high := base
+	var road := road_at(s)
+	var low := road.x - road.y + KART_RADIUS
+	var high := road.x + road.y - KART_RADIUS
 	var u := fposmod(s, length_m)
 	if u >= shortcut.start and u <= shortcut.end:
 		var t: float = (u - shortcut.start) / (shortcut.end - shortcut.start)
@@ -243,11 +300,11 @@ func lateral_limits(s: float) -> Vector2:
 # Outward displacement beyond the legal driving surface, including widened lanes.
 func wall_excess(p: Vector2, s: float) -> Vector2:
 	var delta := p - sample_at(s)
-	if not in_shortcut(s):
-		return delta - delta.limit_length(WIDTH - 1.16)
+	var limits := lateral_limits(s)
+	if limits.x == -limits.y:
+		return delta - delta.limit_length(limits.y)
 	var axis := tangent(s).rotated(PI / 2)
 	var offset := delta.dot(axis)
-	var limits := lateral_limits(s)
 	return axis * (offset - clampf(offset, limits.x, limits.y))
 
 

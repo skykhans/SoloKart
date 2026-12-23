@@ -140,10 +140,19 @@ func play(world, dt: float):
 		kart.shield.visible = bool(flags & 1)
 		kart.fire.visible = bool(flags & 2)
 		kart.low_quality = world.low_quality
-		kart.tire_fx(bool(flags & 16), bool(flags & 32), not paused, bool(flags & 128))
+		var airborne := bool(flags & 8)
+		var spray: float = 0.0 if airborne else world.coverage * smoothstep(12, 50, m.z)
+		kart.tire_fx(not airborne and bool(flags & 16), bool(flags & 32), not paused, bool(flags & 128), spray, world.snowy)
 		if kart.contact:
-			kart.contact.visible = not (flags & 8)
-		kart.pose(m.y, m.z, m.w, 0.0, bool(flags & 4), 0.0 if paused else dt)
+			kart.contact.visible = not airborne
+		var landing := 0.0
+		if not cut and not airborne:
+			if kart.droop > 0 and not paused:
+				kart.land(world.coverage, world.snowy)
+				landing = preload("res://src/kart/motor.gd").LAND_WINDOW
+			else:
+				landing = maxf(0, kart.last_landing - (0.0 if paused else dt))
+		kart.pose(m.y, m.z, m.w, landing, bool(flags & 4), 0.0 if paused else dt, Vector2.ZERO, airborne)
 		if flags & 64:
 			kart.fire.scale.z += 0.32
 	if world.karts.size() > a.poses.size():

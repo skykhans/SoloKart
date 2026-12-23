@@ -8,6 +8,8 @@ func _initialize():
 
 
 func capture(label: String):
+	if game.menu_fade and game.menu_fade.is_running():
+		await game.menu_fade.finished
 	for i in 4:
 		await RenderingServer.frame_post_draw
 	var hud = game.hud
@@ -38,6 +40,15 @@ func run():
 	game.activate()
 	assert(game.cfg.onboarded and game.page == "home")
 	await capture("home")
+	assert(game.showroom.visible and not game.world.sun.visible and game.camera.environment == game.showroom.backdrop)
+	var outline: Array[float] = []
+	for wheel in game.world.karts[0].wheels:
+		var bounds: AABB = wheel.mesh.get_aabb()
+		for corner in 8:
+			outline.append(game.camera.unproject_position(wheel.to_global(bounds.get_endpoint(corner))).x)
+	var coverage: float = (outline.max() - outline.min()) / root.size.x
+	print("Lobby wheel span ", coverage)
+	assert(coverage > 0.35 and coverage < 0.45)
 	var motion := InputEventMouseMotion.new()
 	motion.position = game.hud.get_global_transform() * game.hud.buttons[4].get_center()
 	game._input(motion)
@@ -48,6 +59,16 @@ func run():
 	await capture("garage")
 	game.orbit = 8.2
 	await capture("front")
+	game.cursor = game.rows.find("车手")
+	for driver in game.Profile.DRIVERS.size():
+		game.orbit = 8.2
+		game.hud.queue_redraw()
+		await capture("portrait" if driver == 0 else "portrait%d" % driver)
+		game.adjust("车手", 1)
+	game.adjust("冠饰", 1)
+	game.orbit = 0
+	await capture("crown")
+	game.adjust("冠饰", -1)
 	game.cursor = game.rows.find("氮气尾焰")
 	for style in 3:
 		assert(game.cfg.flame == style)
@@ -55,13 +76,17 @@ func run():
 		game.adjust("氮气尾焰", 1)
 	game.open("setup")
 	await capture("setup")
+	assert(not game.showroom.visible and game.world.sun.visible and not game.camera.environment and game.camera.far >= 720)
+	for route in range(1, game.Circuit.NAMES.size()):
+		game.adjust("赛道", 1)
+		assert(game.world.track.index == route)
+		await capture("bend%d" % route)
 	var eye: Vector3 = game.camera.position
-	game.adjust("赛道", 1)
 	game.adjust("反向赛道", 1)
 	await capture("reverse")
 	assert(game.world.track.reversed and game.camera.position != eye)
 	game.adjust("反向赛道", 1)
-	game.adjust("赛道", -1)
+	game.adjust("赛道", 1)
 	game.open("settings")
 	await capture("settings")
 	game.open("video")
@@ -143,6 +168,11 @@ func run():
 			await RenderingServer.frame_post_draw
 	assert(game.world.marks.visible_instance_count > 10 and game.world.karts[0].embers[0].emitting)
 	await capture("drift")
+	assert(game.sound.skid.pitch_scale > 1.0)
+	for i in 5:
+		game.race.tick(1.0 / 120, 0, false, false, false, false)
+	assert(trainee.mini_window > trainee.DRIFT_WINDOW - trainee.PERFECT_TIME)
+	await capture("spray_window")
 	game.open("home")
 	for i in game.Circuit.NAMES.size():
 		game.cfg.route = i
@@ -157,6 +187,12 @@ func run():
 			assert(not game.world.karts[1].name_tag.visible)
 			game.countdown = 0.25
 			await capture("countdown")
+			var kart: Node3D = game.world.karts[0]
+			var left: Vector2 = game.camera.unproject_position(kart.to_global(Vector3(-1.16, 0.4, 0.94)))
+			var right: Vector2 = game.camera.unproject_position(kart.to_global(Vector3(1.16, 0.4, 0.94)))
+			var width_ratio: float = left.distance_to(right) / root.size.x
+			print("Starting kart width ratio ", width_ratio)
+			assert(width_ratio > 0.05 and width_ratio < 0.075)
 		game.countdown = 0
 		for step in 450:
 			game.race.tick(1.0 / 120, 0, false, false, false, false, true)
@@ -166,16 +202,40 @@ func run():
 		var surface: int = [0, 1, 2, 0, 0, 2][i]
 		assert(game.sound.road.stream == game.sound.tires[surface])
 		assert(game.sound.music.stream == game.sound.songs[1])
+		var approach: float = game.race.track.bends[0].x - 35.0
+		while game.race.drivers[0].car.distance < approach and not game.race.done:
+			game.race.tick(1.0 / 120, 0, false, false, false, false, true)
+		assert(not game.race.done)
+		game.cam_angle = game.race.drivers[0].car.travel
+		await capture("narrow%d" % i)
 		if i == 0:
 			game.race.drivers[0].gates = 4 * (game.race.goal - 1)
 			await RenderingServer.frame_post_draw
 			await RenderingServer.frame_post_draw
 			assert(game.sound.music.stream == game.sound.songs[2])
 		if i in [0, 2]:
+			var car = game.race.drivers[0].car
+			car.recover(game.race.track)
+			if i == 0:
+				game.race.elapsed = 2.0
+				car.speed = 36
+				await process_frame
+				await process_frame
+				car.landing = game.Motor.LAND_WINDOW
+				for frame in 12:
+					game.race.tick(1.0 / 120, 0, true, false, false, false)
+					await RenderingServer.frame_post_draw
+				await capture("landing")
+				assert(game.world.karts[0].touchdown.draw_pass_1 == game.world.karts[0].dust_mesh)
 			game.race.elapsed = 18 if i == 0 else 67
-			game.race.drivers[0].car.nitro = 1
-			game.race.drivers[0].car.speed = 57
+			car.nitro = game.Motor.NITRO_TIME
+			car.speed = 57
+			for frame in 22:
+				game.race.tick(1.0 / 120, 0, true, false, false, false)
+				await RenderingServer.frame_post_draw
 			await capture("rain" if i == 0 else "snow")
+			assert(game.world.karts[0].smoke[0].emitting)
+			assert(game.boost_kick > 0)
 		if i == 1:
 			while not game.race.done:
 				game.race.tick(1.0 / 120, 0, false, false, false, false, true)
@@ -213,6 +273,9 @@ func run():
 	game.ceremony.elapsed = 0.85
 	await capture("victory")
 	var champion = game.ceremony.entries[0].rig
+	var head: Vector3 = champion.skeleton.to_global(champion.skeleton.get_bone_global_pose(champion.head_idx).origin)
+	var screen_y: float = game.camera.unproject_position(head).y / root.size.y
+	assert(screen_y > 0.3 and screen_y < 0.65, "Champion outside close-up")
 	for arm in [champion.l_hand_idx, champion.r_hand_idx]:
 		assert(champion.skeleton.get_bone_global_pose(arm).origin.y > 1.45)
 	game.ceremony.elapsed = 3.0

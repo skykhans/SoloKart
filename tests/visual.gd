@@ -25,16 +25,19 @@ func run():
 		assert(not world.precipitation)
 		assert(world.road_mat.get_shader_parameter("wet") == 0.0 and world.road_mat.get_shader_parameter("snow") == 0.0)
 		world.weather(peak, 2)
+		assert(world.env.glow_enabled)
+		assert(world.road_mat.get_shader_parameter("sky_tint") == world.env.sky.sky_material.get_shader_parameter("tint"))
 		assert(world.road_mat.get_shader_parameter("snow" if world.snowy else "wet") > 0.99)
 		assert(world.precipitation.visible and world.precipitation.multimesh.visible_instance_count > 1490)
 		assert(world.precipitation.material_override.get_shader_parameter("snow") == (route in [2, 5]))
 		world.weather(0, 1)
+		assert(not world.env.glow_enabled)
 		assert((world.env.sky.sky_material.get_shader_parameter("night") > 0.7) == (route == 5))
 		assert(not world.precipitation.visible)
 		assert(world.batches.is_empty())
 		var chunks := 0
 		for node in world.get_children():
-			if node is MultiMeshInstance3D and node.material_override == world.scenery:
+			if node is MultiMeshInstance3D and (node.material_override == world.scenery or node.multimesh.mesh is ArrayMesh):
 				var bounds: AABB = node.multimesh.get_aabb()
 				assert(bounds.size.x < 110 and bounds.size.z < 110)
 				chunks += 1
@@ -70,6 +73,20 @@ func run():
 			m.distance = 20
 			m.recover(track)
 			m.speed = 40
+			world.weather(peak, 2)
+			world.sync(race, true, [], DT)
+			assert(kart.smoke[0].emitting and kart.smoke[0].process_material == kart.spray_fx[world.snowy])
+			assert(kart.smoke[0].draw_passes == 2 and kart.smoke[0].draw_pass_2 == kart.spray_mesh[world.snowy])
+			m.airborne = true
+			world.sync(race, true, [], DT)
+			assert(not kart.smoke[0].emitting and kart.hubs[0].position.y < 0.4)
+			m.airborne = false
+			world.weather(peak, 0)
+			m.landing = 0.11
+			world.sync(race, true, [], DT)
+			assert(not kart.smoke[0].emitting and kart.smoke[0].draw_passes == 1 and not kart.touchdown)
+			m.landing = 0
+			world.weather(0, 1)
 			m.drift = 1
 			m.drift_age = 0.3
 			m.slip = 0.4
@@ -90,6 +107,7 @@ func run():
 			assert(replay.frames[0].effects[0] & 128)
 			assert(kart.wheels.size() == 4 and kart.wheels[3].rotation.x < 0)
 			assert(kart.hubs[0].rotation.y < 0 and kart.hubs[1].rotation.y == 0)
+			assert(kart.hubs[1].scale.y < kart.hubs[3].scale.y)
 			assert(kart.yoke.rotation.z < 0 and rig.anim_tree.get("parameters/steer_space/blend_position") == 1.0)
 			for i in 520:
 				m.distance += 1
@@ -106,6 +124,8 @@ func run():
 			m.landing = 0.11
 			world.sync(race, true, [], DT)
 			assert(kart.chassis.position.y < -0.11 and kart.contact.visible)
+			assert(kart.touchdown.one_shot and kart.touchdown.draw_pass_1 is QuadMesh)
+			assert(kart.touchdown.draw_pass_1 == (kart.particle_mesh[false] if world.snowy else kart.dust_mesh))
 			m.recover(track)
 			world.sync(race, true, [], DT)
 			assert(world.contacts.is_empty() and kart.chassis.position.y == 0)
@@ -116,13 +136,27 @@ func run():
 			m.wall = 0
 			m.bump = 0.16
 			m.bump_angle = PI
+			var pitch: float = kart.chassis.rotation.x
 			world.sync(race, true, [], DT)
-			assert(kart.sparks.position.z > 1.5)
+			assert(kart.sparks.position.z > 1.5 and kart.chassis.rotation.x > pitch)
 			m.bump = 0
 			kart.drive(m, DT, true, 0, true)
 			assert(kart.sparks.draw_pass_1 is SphereMesh)
 			kart.drive(m, DT, true, 0, false, true)
 			assert(kart.sparks.draw_pass_1 is BoxMesh)
+			m.airborne = true
+			race.elapsed += DT
+			replay.capture(race)
+			m.airborne = false
+			for frame in 2:
+				race.elapsed += DT
+				replay.capture(race)
+			replay.begin(false)
+			replay.play(world, DT)
+			assert(kart.droop > 0 and not kart.contact.visible)
+			replay.cut = false
+			replay.play(world, DT)
+			assert(kart.droop == 0 and kart.last_landing > 0 and kart.contact.visible)
 		world.free()
 	print("VISUAL PASS")
 	quit()

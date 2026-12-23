@@ -268,6 +268,10 @@ func restore_cloud(snapshot: Dictionary) -> bool:
 			if section == "splits" and (value is not Array or not value.all(func(t): return valid_number(t, 0, INF))):
 				return false
 			records.set_value(section, id, value)
+			# The ghost file stays on this device. Keep its link only for the same finish time.
+			if section == "times" and cfg.has_section_key("ghost_hash", id):
+				if absf(cfg.get_value("times", id, -1.0) - value) < 0.000001:
+					records.set_value("ghost_hash", id, cfg.get_value("ghost_hash", id))
 	data.merge(candidate, true)
 	cfg = records
 	refresh_quests()
@@ -288,14 +292,14 @@ func replace_file(target: String, bytes: PackedByteArray) -> bool:
 	return false
 
 
-func save():
+func save(sync_cloud := true):
 	if read_only:
 		return
 	cfg.set_value("meta", "version", VERSION)
 	for k in data:
 		cfg.set_value("profile", k, data[k])
 	error = "" if replace_file(path, cfg.encode_to_text().to_utf8_buffer()) else "存档写入失败，请检查磁盘权限"
-	if not error:
+	if sync_cloud and not error:
 		saved.emit()
 
 
@@ -321,7 +325,7 @@ func ghost_path() -> String:
 func ghost() -> PackedVector4Array:
 	if read_only or not data.ghost or not FileAccess.file_exists(ghost_path()):
 		return PackedVector4Array()
-	if cfg.has_section_key("ghost_hash", key()) and FileAccess.get_sha256(ghost_path()) != cfg.get_value("ghost_hash", key()):
+	if FileAccess.get_sha256(ghost_path()) != cfg.get_value("ghost_hash", key(), ""):
 		return PackedVector4Array()
 	var file := FileAccess.open(ghost_path(), FileAccess.READ)
 	if file and file.get_length() >= 4 and file.get_32() == file.get_length() - 4:

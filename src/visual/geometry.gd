@@ -4,9 +4,20 @@ const WHITE := "fff9e6"
 const RED := "b63e2b"
 const DARK := "193a35"
 const GOLD := "d1a45c"
+static var studio := {}
 static var shapes := {}
 static var materials := {}
 var batches := {}
+
+
+static func workshop(kind: String) -> Mesh:
+	if studio.is_empty():
+		var library := preload("res://assets/world/workshop.glb").instantiate()
+		for source in library.get_children():
+			source.mesh.surface_set_material(0, null)
+			studio[String(source.name)] = source.mesh
+		library.free()
+	return studio[kind]
 
 
 func material(c: String):
@@ -60,7 +71,7 @@ func part(p: Vector3, size: Vector3, c: String, kind := "box", rot := Vector3.ZE
 static var assemblies := {}
 
 
-func combine(parent: Node3D, key: String, exclude := [], finish: Material = null):
+func combine(parent: Node3D, key: String, exclude := []):
 	var st := SurfaceTool.new()
 	var cached := assemblies.has(key)
 	if not cached:
@@ -75,22 +86,17 @@ func combine(parent: Node3D, key: String, exclude := [], finish: Material = null
 			var basis: Basis = part_node.basis.inverse().transposed()
 			var mat: StandardMaterial3D = part_node.material_override
 			st.set_color(mat.albedo_color)
-			if finish:
-				st.set_uv(Vector2(mat.roughness, mat.metallic))
 			for idx in arrays[Mesh.ARRAY_INDEX]:
 				st.set_normal((basis * normals[idx]).normalized())
 				st.add_vertex(part_node.transform * vertices[idx])
 		part_node.free()
 	if not cached:
-		if finish:
-			st.set_material(finish)
-		else:
-			var coat := StandardMaterial3D.new()
-			coat.vertex_color_use_as_albedo = true
-			coat.vertex_color_is_srgb = true
-			coat.metallic_specular = 0.48
-			coat.roughness = 0.48
-			st.set_material(coat)
+		var coat := StandardMaterial3D.new()
+		coat.vertex_color_use_as_albedo = true
+		coat.vertex_color_is_srgb = true
+		coat.metallic_specular = 0.48
+		coat.roughness = 0.48
+		st.set_material(coat)
 		st.index()
 		assemblies[key] = st.commit()
 	var mesh_node := MeshInstance3D.new()

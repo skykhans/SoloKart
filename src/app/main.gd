@@ -70,6 +70,7 @@ const INTRO_END := 0.9
 var race: Session
 var world: Scenery
 var camera: Camera3D
+var showroom := preload("res://src/visual/showroom.gd").new()
 var fill_light: OmniLight3D
 const HudType = preload("res://src/ui/hud.gd")
 var hud: HudType
@@ -91,12 +92,16 @@ var intro := false
 var countdown := 0.0
 var watch := 0
 var cam_angle := 0.0
+var bend_look := 0.0
+var boost_kick := 0.0
 var replay_offset := 0.0
 var orbit := 0.0
+var menu_fade: Tween
 var flash := ""
 var flash_time := 0.0
 var notice := ""
 var notice_time := 0.0
+var waiting_to_quit := false
 
 
 func _ready():
@@ -116,6 +121,7 @@ func _ready():
 		else:
 			print("SOLOKART SERVER READY ENet ", bind_ip, ":", Server.PORT)
 		return
+	get_tree().auto_accept_quit = false
 	online = OnlineType.new()
 	camera = Camera3D.new()
 	hud = HudType.new()
@@ -125,10 +131,11 @@ func _ready():
 	paint = cfg.paint
 	camera.far = 720
 	add_child(camera)
+	add_child(showroom)
 	fill_light = OmniLight3D.new()
 	fill_light.light_color = Color("fff0dc")
 	fill_light.light_energy = 0.52
-	fill_light.omni_range = 6.0
+	fill_light.omni_range = 8.0
 	fill_light.omni_attenuation = 0.7
 	fill_light.position = Vector3(1.2, 0.6, -2.2)
 	camera.add_child(fill_light)
@@ -260,7 +267,7 @@ func preview():
 		else:
 			var route: int = cfg.cup.route if cfg.cup else 0
 			load_course(route if cup else cfg.route, cfg.reverse and not cup)
-			preview_distance = 0
+			preview_distance = world.track.bends[0].x - 65.0
 		world.clear_grid()
 		preview_key = ""
 		return
@@ -269,12 +276,14 @@ func preview():
 	var d_idx: int = driver_sel if page == "garage" else cfg.driver
 	var h_idx: int = helmet_sel if page == "garage" else cfg.helmet
 	var key := "%d_%d_%d_%d_%d_%d" % [cfg.route, int(rev), paint, cfg.model, h_idx, d_idx]
+	key += "_seated" if page == "garage" else "_standing"
 	if key == preview_key and world.karts.size() == 1:
 		return
 	preview_key = key
 	world.clear_grid()
 	world.build_car(Session.COLORS[paint], cfg.model, h_idx, "", false, d_idx)
-	world.karts[0].position.z = 9
+	world.karts[0].position = showroom.CENTER
+	showroom.pulse = 0.0 if cfg.fx else 1.0
 	world.karts[0].set_flame(cfg.flame)
 
 
@@ -285,7 +294,16 @@ func open(next: String):
 		account.hide_fields()
 	if ceremony:
 		end_ceremony()
+	if menu_fade and menu_fade.is_valid():
+		menu_fade.kill()
+	hud.modulate.a = 1.0
+	if page != next and next not in ["drive", "pause", "leave", "replay"]:
+		menu_fade = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		menu_fade.tween_property(hud, "modulate:a", 1.0, 0.18).from(0.28)
 	page = next
+	if page == "drive":
+		bend_look = 0
+		boost_kick = 0
 	if page == "replay":
 		replay_offset = 0
 	update_frame_limit()
@@ -305,6 +323,7 @@ func open(next: String):
 		sound.soundtrack(page == "replay", cfg.music)
 	cursor = 0
 	notice_time = 0
+	hud.reward_time = 0
 	if world and world.precipitation and page not in ["drive", "replay", "pause"]:
 		world.precipitation.hide()
 	if page in ["home", "school", "practice", "setup", "onboard", "library"]:
@@ -497,6 +516,7 @@ func value(row: String) -> String:
 
 
 func adjust(row: String, dir: int):
+	hud.queue_redraw()
 	if row == "选择录像":
 		recordings.index = posmod(recordings.index + dir, recordings.files.size())
 		return
@@ -599,11 +619,13 @@ func adjust(row: String, dir: int):
 	if page in ["garage", "onboard"] and row in ["赛车", "初始赛车", "车手", "选择车手", "冠饰", "涂装"]:
 		refresh()
 		preview()
+		if row in ["车手", "冠饰", "涂装"]:
+			return
 	elif page == "setup" and row == "反向赛道":
 		preview()
 	if row in ["全屏", "音量", "静音", "动态阴影", "画质", "垂直同步", "窗口分辨率", "帧率上限"]:
 		settings()
-	profile.save()
+	profile.save(row in ["赛车", "初始赛车", "选择车手", "车手头像", "氮气尾焰"])
 
 
 func start_ceremony(client = null):
@@ -834,7 +856,7 @@ func activate():
 			cfg.bindings = Controls.DEFAULTS.duplicate()
 			cfg.pad_bindings = Controls.PAD.duplicate()
 			controls.configure(cfg.bindings, cfg.pad_bindings)
-			profile.save()
+			profile.save(false)
 			notice = "已恢复默认键位"
 			notice_time = 2
 		"画面设置", "返回画面设置":
@@ -850,7 +872,7 @@ func activate():
 			open("tune")
 		"恢复默认":
 			reset_tune()
-			profile.save()
+			profile.save(false)
 		"完成", "取消":
 			back()
 		"确认退赛":
@@ -869,10 +891,14 @@ func activate():
 			open("leave")
 		"退出游戏":
 			open("quit")
-		"确认退出":
+		"确认退出", "重试同步并退出":
+			request_quit()
+		"放弃同步并退出":
 			get_tree().quit()
 		"领取任务奖励":
 			var reward := profile.claim_quests()
+			if reward > 0:
+				hud.reward_time = 1.4
 			notice = "已领取 %d 金币" % reward if reward > 0 else "暂无可领取的每日任务奖励"
 			notice_time = 2.0
 		"购买并装备":
@@ -895,13 +921,38 @@ func activate():
 			cfg.helmet = helmet_sel
 			profile.save()
 			open("garage")
-			notice = "搭配已装备"
+			if row == "确认购买":
+				hud.reward_time = 1.4
+			notice = "新装扮已解锁并装备" if row == "确认购买" else "搭配已装备"
 			notice_time = 1.6
 		_:
 			adjust(row, 1)
 
 
+func request_quit():
+	if waiting_to_quit:
+		return
+	waiting_to_quit = true
+	hud.queue_redraw()
+	if await account.flush_before_exit():
+		get_tree().quit()
+		return
+	waiting_to_quit = false
+	hud.queue_redraw()
+	if account.dirty:
+		if page == "home":
+			open("quit")
+		notice = "云存档未同步，请重试或返回大厅处理"
+		notice_time = 5
+		if page == "quit":
+			rows = ["取消", "重试同步并退出", "放弃同步并退出"]
+			cursor = 0
+
+
 func _notification(what):
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and account:
+		request_quit()
+		return
 	if server or what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_IN]:
 		return
 	background = what == NOTIFICATION_APPLICATION_FOCUS_OUT
@@ -912,6 +963,10 @@ func _notification(what):
 
 
 func _input(e):
+	if waiting_to_quit:
+		return
+	if e is InputEventMouseMotion or e.is_pressed():
+		hud.queue_redraw()
 	if page == "account" and e is InputEventKey:
 		var field := get_viewport().gui_get_focus_owner()
 		if field in account.fields.values():
@@ -942,6 +997,8 @@ func _input(e):
 		(e is InputEventJoypadButton and e.pressed)
 		or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.3)
 	):
+		if not controls.pad:
+			hud.queue_redraw()
 		controls.pad = true
 		controls.pad_device = e.device
 	if controls.waiting >= 0:
@@ -955,13 +1012,13 @@ func _input(e):
 			notice_time = 2 if notice else 0
 			if not notice:
 				cfg.bindings = controls.keys.duplicate()
-				profile.save()
+				profile.save(false)
 		elif e is InputEventJoypadButton and e.pressed:
 			notice = controls.bind_pad(e.button_index)
 			notice_time = 2 if notice else 0
 			if not notice:
 				cfg.pad_bindings = controls.pad_buttons.duplicate()
-				profile.save()
+				profile.save(false)
 		return
 	if online.field.has_focus() and e is InputEventKey:
 		if e.keycode == KEY_ESCAPE:
@@ -1069,7 +1126,7 @@ func _input(e):
 			KEY_BACKSPACE:
 				if page == "tune":
 					reset_tune()
-					profile.save()
+					profile.save(false)
 
 
 func next_camera(dir: int):
@@ -1078,6 +1135,8 @@ func next_camera(dir: int):
 		if not race.drivers[watch].finish:
 			break
 	cam_angle = race.drivers[watch].car.travel
+	bend_look = 0
+	boost_kick = 0
 
 
 func feedback(event: String):
@@ -1193,20 +1252,47 @@ func _physics_process(dt):
 func flyover(dt: float):
 	var track = world.track
 	preview_distance = fposmod(preview_distance + dt * 35, track.length_m)
-	var focus := preview_distance + 29.0
+	var focus := preview_distance + 44.0
 	var eye: Vector2 = track.sample_at(preview_distance)
 	var target: Vector2 = track.sample_at(focus)
 	camera.fov = 61
-	camera.position = world.v3(eye, track.height(preview_distance) + 13 + 2 * sin(orbit * 0.55))
+	camera.position = world.v3(eye, track.height(preview_distance) + 20 + 2 * sin(orbit * 0.55))
 	camera.look_at(world.v3(target, track.height(focus) + 1.0))
 	world.weather(orbit, quality, camera.position)
 
 
+# Keep the kart at the same screen position as the camera moves back.
+func frame_kart(center: Vector3, eye: Vector3, aim: Vector3, close_up := false):
+	camera.position = center + eye * (1.36 if close_up else 1.6)
+	camera.look_at(camera.position + aim - eye)
+
+
 func _process(dt):
+	var display: bool = not race and world and world.karts.size() == 1 and page not in ["setup", "practice"]
+	if world and world.sun.visible == display:
+		world.sun.visible = not display
+	if showroom.visible != display:
+		showroom.visible = display
+		camera.far = 12 if display else 720
+		camera.environment = showroom.backdrop if display else null
 	var cinematic := page == "drive" and intro and countdown > INTRO_END
+	# Clip overhead signs as the chase camera passes through a gate.
+	camera.near = 3.25 if page in ["drive", "replay"] and not cinematic else 0.05
+	var portrait: bool = page == "garage" and rows[cursor] in ["车手", "冠饰"]
 	fill_light.visible = page in ["home", "garage", "onboard"] or (cinematic and countdown <= 2)
-	notice_time -= dt
-	if page in ["home", "setup", "practice"]:
+	fill_light.position.z = -0.35 if portrait else -2.2
+	if hud.reward_time > 0:
+		hud.reward_time = maxf(0.0, hud.reward_time - dt)
+		hud.queue_redraw()
+	if notice_time > 0:
+		notice_time -= dt
+		if notice_time <= 0:
+			hud.queue_redraw()
+	if hud.focus_until and Time.get_ticks_msec() >= hud.focus_until:
+		hud.focus_until = 0
+	if page == "home" and hud.focus_until and cursor > 0:
+		hud.queue_redraw()
+	if page in ["setup", "practice"]:
 		for rotor in world.pavilions.rotors:
 			rotor.rotation.z = orbit * 0.48
 	if ceremony:
@@ -1219,18 +1305,30 @@ func _process(dt):
 	elif not race:
 		orbit += dt
 		var show_flame: bool = page == "garage" and rows[cursor] == "氮气尾焰"
-		if world and world.karts.size() == 1:
-			world.karts[0].fire.visible = show_flame
-		if page in ["garage", "home"]:
-			world.karts[0].pose(0.18 * sin(orbit * 1.2), 0, 0, 0, false, dt)
-		var angle := orbit * 0.44 if page == "garage" else 2.38 + sin(orbit * 0.52) * 0.28
-		if show_flame:
-			angle = 0.84
-		camera.fov = 48
-		var center := Vector3(0, -0.14 if page == "garage" else 0.46, 9)
-		var radius := 8.6 if show_flame else (7.5 if page == "garage" else 6.15)
-		camera.position = center + Vector3(sin(angle) * radius, 2.8 if page == "garage" else 2.1, cos(angle) * radius)
-		camera.look_at(center + Vector3(-cos(angle), 0, sin(angle)) * (radius * 0.30))
+		if display:
+			var standing := preview_key.ends_with("_standing")
+			showroom.frame(dt, standing, quality, cfg.fx)
+			var kart = world.karts[0]
+			kart.fire.visible = show_flame
+			if standing:
+				kart.rig.stand(orbit, showroom.RIDER / Motor.KART_SCALE, dt)
+			else:
+				kart.pose(0.14 * sin(orbit * 0.9), 0, 0, 0, false, dt, Vector2.ZERO, false, orbit)
+			var angle := 2.52 + sin(orbit * 0.34) * 0.19 if standing else 2.55 + (orbit - 5.7) * 0.32
+			if show_flame:
+				angle = 0.72
+			camera.fov = 32 if portrait else 40
+			var center := showroom.CENTER + Vector3.UP * (0.64 if standing else -0.065)
+			var radius := 2.66 if show_flame else (2.77 if not standing else 2.64 - 0.055 * sin(orbit * 0.43))
+			var height := 0.66 if standing else 0.93
+			if portrait:
+				angle = PI + 0.38 * sin(orbit * 0.65)
+				center.y = showroom.CENTER.y + 1.42 * Motor.KART_SCALE
+				radius = 1.55 * Motor.KART_SCALE
+				height = 0.19 * Motor.KART_SCALE
+			var eye := Vector3(sin(angle) * radius, height, cos(angle) * radius)
+			var offset := radius * (0.17 if portrait else (0.117 if standing else 0.246))
+			frame_kart(center, eye, Vector3(-cos(angle), 0, sin(angle)) * offset, portrait)
 	elif page == "replay":
 		race.replay.play(world, dt)
 		var center: Vector3 = world.karts[watch].position
@@ -1257,9 +1355,9 @@ func _process(dt):
 			elif race.replay.duration() - race.replay.times[0] > 5:
 				finish = smoothstep(0, 1.8, 1.8 + race.replay.time - race.replay.duration())
 		replay_offset = lerpf(replay_offset, clampf(offset, -1.5, 1.5), 1 - exp(-dt * 4))
-		camera.position = center - ahead * (8.2 - finish * 6) + Vector3.UP * (4.1 - finish * 2.4)
-		camera.position += side * lerpf(replay_offset, 5.2, finish)
-		camera.look_at(center + side * replay_offset * (1 - finish) + ahead * (5.5 - finish * 5.0) + Vector3.UP * (0.5 + finish * 0.52))
+		var eye := -ahead * (8.2 - finish * 6) + Vector3.UP * (4.1 - finish * 2.4)
+		eye += side * lerpf(replay_offset, 5.2, finish)
+		frame_kart(center, eye, side * replay_offset * (1 - finish) + ahead * (5.5 - finish * 5.0) + Vector3.UP * (0.5 + finish * 0.52))
 		camera.fov = 58
 	else:
 		var m := race.drivers[watch].car
@@ -1270,7 +1368,8 @@ func _process(dt):
 		var speed_ratio := absf(m.speed) / 45
 		cam_angle = lerp_angle(cam_angle, m.travel + m.slip * 0.18, 1 - exp(-dt * 12))
 		var ahead := Vector3.FORWARD.rotated(Vector3.UP, -cam_angle)
-		if Input.is_action_pressed("rear"):
+		var rear := Input.is_action_pressed("rear")
+		if rear:
 			ahead = -ahead
 		var center: Vector3 = world.karts[watch].position
 		var slope: float = world.track.grade(m.distance) * ahead.dot(Vector3(m.forward().x, 0, m.forward().y))
@@ -1283,10 +1382,21 @@ func _process(dt):
 		var rush := smoothstep(34, 60, m.speed) if cfg.fx else 0.0
 		var surge := 0.0
 		if cfg.fx:
-			surge = maxf(smoothstep(Motor.NITRO_TIME - 0.5, Motor.NITRO_TIME, m.nitro), smoothstep(0.26, 0.68, m.mini) * 0.55)
+			var burst := maxf(smoothstep(Motor.NITRO_TIME - 0.5, Motor.NITRO_TIME, m.nitro), smoothstep(0.26, 0.68, m.mini) * 0.55)
+			boost_kick = lerpf(boost_kick, burst, 1 - exp(-dt * (24 if burst > boost_kick else 8)))
+			surge = boost_kick
 		var side := ahead.cross(Vector3.UP).normalized()
-		camera.position = center - ahead * (7.55 + speed_ratio * 0.4 + rush * 0.58 + 0.45 * surge) + Vector3.UP * (3.98 - rush * 0.38) + shake
-		camera.look_at(center + ahead * (5.85 + rush * 1.4) + side * m.slip * 1.25 + Vector3.UP * 0.50)
+		var look := 0.0
+		if active and cfg.fx and not rear and m.speed > 12 and not m.airborne:
+			var tangent: Vector2 = world.track.tangent(m.distance)
+			var next: Vector2 = world.track.tangent(m.distance + m.speed * 0.55)
+			look = clampf(tangent.angle_to(next), -0.65, 0.65) * smoothstep(12, 36, m.speed)
+			look *= smoothstep(0.45, 0.9, m.forward().dot(tangent))
+		bend_look = lerpf(bend_look, look, 1 - exp(-dt * 7))
+		var eye := -ahead * (7.55 + speed_ratio * 0.4 + rush * 0.58 + 0.45 * surge) + Vector3.UP * (3.98 - rush * 0.38) + shake
+		var lateral := m.slip * 1.25 + (0.0 if rear else bend_look * 1.8)
+		eye *= 1.0 - 0.27 * smoothstep(4, 32, absf(m.speed))
+		frame_kart(center, eye, ahead * (5.85 + rush * 1.4) + side * lateral + Vector3.UP * 0.50)
 		camera.fov = lerpf(
 			camera.fov, 58 + (speed_ratio * 6 + rush * 5 + 3.5 * surge if cfg.fx else 0.0), 1 - exp(-dt * 6)
 		)
@@ -1299,8 +1409,8 @@ func _process(dt):
 			else:
 				var t := smoothstep(INTRO_END, 2, countdown)
 				camera.fov = 44
-				camera.position = center + ahead * 3.4 + side * (1.2 + 1.6 * t) + Vector3.UP * 2.1
-				camera.look_at(center + Vector3.UP * 1.32)
+				var portrait_eye := ahead * 3.4 + side * (1.2 + 1.6 * t) + Vector3.UP * 0.78
+				frame_kart(center + Vector3.UP * (1.32 * Motor.KART_SCALE), portrait_eye * Motor.KART_SCALE, Vector3.ZERO, true)
 		if page == "drive":
 			var final_lap := active and not course and race.mode != Session.PRACTICE and race.drivers[watch].gates >= (race.goal - 1) * 4
 			sound.soundtrack(true, cfg.music, final_lap)
@@ -1317,7 +1427,8 @@ func _process(dt):
 			kart.name_tag.visible = countdown <= 0 and kart != world.karts[watch] and distance > 2.6 and distance < 24
 			if kart.name_tag.visible:
 				kart.name_tag.pixel_size = minf(0.006, distance * 0.0004)
-	hud.queue_redraw()
+	if ceremony or page in ["drive", "replay", "setup", "practice", "result", "network"]:
+		hud.queue_redraw()
 
 
 func invalidate_trial():

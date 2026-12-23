@@ -1,6 +1,9 @@
 extends RefCounted
 
-const PHYSICS_VERSION := "physics6"
+const PHYSICS_VERSION := "physics9"
+const KART_SCALE := 0.62
+const RADIUS := 1.16 * KART_SCALE
+const CONTACT_LENGTH := 2 * RADIUS + 0.47 * KART_SCALE
 const MODELS := [
 	preload("res://src/kart/gale.tres"),
 	preload("res://src/kart/blaze.tres"),
@@ -31,6 +34,7 @@ enum Spray { NORMAL, CUT, DOUBLE, AIR, LAND, CHAIN, START, PERFECT_START, DRAG }
 const SPRAY_NAMES := ["小喷", "断位喷", "双喷", "空喷", "落地喷", "连喷", "起步加速", "完美起步", "拖漂喷"]
 const NITRO_TIME := 2.45
 const DRIFT_WINDOW := 0.62
+const FOLLOW_TIME := 0.46
 const DOUBLE_WINDOW := 0.31
 const PERFECT_TIME := 0.09
 const AIR_WINDOW := 0.42
@@ -63,7 +67,7 @@ var nitro_last := false
 
 
 func recover(track):
-	pos = track.sample_at(distance)
+	pos = track.sample_at(distance, track.road_at(distance).x)
 	altitude = track.height(distance)
 	pitch = atan(track.grade(distance))
 	vertical_speed = 0
@@ -236,7 +240,7 @@ func update_boost(dt: float, gas: bool, brake: bool, boost: bool):
 			else:
 				spray = Spray.CUT if cut else Spray.NORMAL
 			if cut and not automatic:
-				follow_up = 0.46
+				follow_up = FOLLOW_TIME
 			mini = 0.74 if spray == Spray.DRAG else (0.68 if chained else 0.56)
 			drag_hold = 0
 			mini_window = 0

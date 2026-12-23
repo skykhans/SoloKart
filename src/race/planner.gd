@@ -4,6 +4,7 @@ extends RefCounted
 enum Style { ATTACK, SAFE, TECH, GUARD, RISK }
 const NAMES := ["激进型", "稳健型", "技巧型", "防守型", "冒险型"]
 const GRID := [Style.TECH, Style.ATTACK, Style.SAFE, Style.TECH, Style.GUARD, Style.RISK, Style.ATTACK, Style.SAFE]
+const CAR_WIDTH := 2.0 * preload("res://src/kart/motor.gd").RADIUS
 var style: Style
 var lane := 0.0
 var turn := 0.0
@@ -84,13 +85,13 @@ func plan(race, d):
 		if gap > front or gap < -rear:
 			continue
 		var lateral: float = m.forward().cross(other.car.pos - m.pos)
-		if gap > 0 and absf(lateral) < (3.3 if style == Style.SAFE else 2.7):
+		if gap > 0 and absf(lateral) < CAR_WIDTH + (1.0 if style == Style.SAFE else 0.4):
 			front = gap
 			blocked = true
 			var pass_side := -1.0 if lateral >= 0 else 1.0
 			if style == Style.ATTACK and absf(apex) > 0.75 and absf(lane) < 3.0:
 				pass_side = signf(apex)
-			target = clampf(lane + pass_side * 3.5, -5.5, 5.5)
+			target = clampf(lane + pass_side * (CAR_WIDTH + 1.2), -5.5, 5.5)
 		elif style == Style.GUARD and not blocked and gap < -4 and race.enemy(d, other):
 			rear = -gap
 			target = clampf(lane + lateral, -4.5, 4.5)
@@ -112,7 +113,13 @@ func plan(race, d):
 			mistake_until = race.elapsed + 0.17
 	if race.items and race.traps and d.shield <= 0 and not m.airborne:
 		target = race.avoid_traps(d, target)
+	var road: Vector2 = track.road_at(aim)
+	if road.y < track.WIDTH:
+		var room := road.y - 2.5
+		target = road.x + clampf(target, -room, room)
 	lane = move_toward(lane, target, decision * (21.0 if shortcut else (7.5 if blocked else 5.0)))
+	if road.y < track.WIDTH:
+		lane = clampf(lane, road.x - road.y + 2.0, road.x + road.y - 2.0)
 	var error: float = m.forward().angle_to(track.sample_at(aim, lane) - m.pos)
 	turn = clampf(error / 0.14, -1.0, 1.0)
 	if race.elapsed < mistake_until:
@@ -123,6 +130,9 @@ func plan(race, d):
 			brake_until = race.elapsed + 0.09
 	brake = race.elapsed < brake_until
 	var threshold := 0.105 if style == Style.SAFE else (0.12 if style == Style.TECH else 0.145)
+	# Start charging on gentler bends before the next straight.
+	if not race.items and not m.tanks and not m.nitro:
+		threshold = 0.095
 	var entering := level > 0 and absf(error) > threshold and absf(bend) > 0.28 and error * bend > 0
 	drift = (entering or absf(error) > 0.21 or (drift and absf(error) > 0.07)) and m.speed > 25 and (level > 0 or absf(error) > 0.34)
 	if shortcut:

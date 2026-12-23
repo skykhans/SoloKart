@@ -95,7 +95,13 @@ func update(dt: float, track, m):
 	rpm = lerpf(rpm, minf(8900, target), 1 - exp(-dt * 12))
 	audio.pitch_scale = rpm / 3000.0
 	audio.volume_db = -24 + rpm / 1600.0 + (2 if m.throttle_last else 0)
-	skid.volume_db = -20 if m.drift and not m.airborne else -80
+	var sliding: bool = m.drift != 0 and not m.airborne
+	if sliding:
+		var load := smoothstep(0.02, 0.58, absf(m.slip))
+		skid.pitch_scale = 0.78 + 0.32 * load + 0.25 * m.drift_quality() + 0.2 * minf(1, speed / 55)
+		skid.volume_db = -28 + 10 * load + 3 * m.drift_quality()
+	else:
+		skid.volume_db = move_toward(skid.volume_db, -80, 420 * dt)
 	if tires.is_empty():
 		return
 	var surface := surface_at(track, m)

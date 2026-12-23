@@ -128,6 +128,21 @@ func run():
 		game._physics_process(STEP)
 	check(game.race.elapsed > 0, "start")
 	var me = game.race.drivers[0]
+	var track = game.race.track
+	me.car.distance = track.shortcut.start
+	me.car.recover(track)
+	me.car.speed = 40
+	me.car.nitro = me.car.NITRO_TIME
+	game._process(2 * STEP)
+	var bend: float = track.tangent(me.car.distance).angle_to(track.tangent(me.car.distance + 22))
+	check(game.bend_look * bend > 0 and game.boost_kick > 0 and game.boost_kick < 1, "corner and boost camera")
+	game.next_camera(1)
+	check(game.bend_look == 0 and game.boost_kick == 0, "switch camera")
+	game.next_camera(-1)
+	game.cfg.fx = false
+	game._process(2 * STEP)
+	check(game.bend_look == 0 and game.boost_kick == 0, "disable dynamic camera")
+	game.cfg.fx = true
 	me.inventory = [1, 2]
 	game.race.use_item(me)
 	me.hit(1.5)
@@ -147,6 +162,10 @@ func run():
 	var ghost_path = game.profile.ghost_path()
 	game.start()
 	check(game.ghost.size() > 0 and game.world.karts.size() == 2, "ghost")
+	var cloud = game.profile.cloud_data()
+	check(game.profile.restore_cloud(cloud) and game.profile.ghost().size() > 0, "same record keeps ghost")
+	cloud.times[game.profile.key()] -= 1.0
+	check(game.profile.restore_cloud(cloud) and game.profile.ghost().is_empty(), "new cloud record hides old ghost")
 	check(game.race.comparison.size() == 1, "splits saved")
 	var original = game.profile.key()
 	game.back()

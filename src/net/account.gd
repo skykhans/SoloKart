@@ -144,6 +144,7 @@ func activate(row: String):
 
 
 func post(action: String, payload: Dictionary):
+	game.hud.queue_redraw()
 	payload.action = action
 	payload.name = username
 	request = action
@@ -166,7 +167,18 @@ func sync():
 		dirty = true
 
 
+func flush_before_exit() -> bool:
+	if dirty and not request:
+		sync()
+	while request == "save" or (request == "check" and dirty):
+		await http.request_completed
+		if not token:
+			return false
+	return not dirty
+
+
 func completed(result: int, code: int, _headers, bytes: PackedByteArray):
+	game.hud.queue_redraw()
 	var action := request
 	request = ""
 	for field in fields.values():

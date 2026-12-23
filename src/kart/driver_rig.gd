@@ -2,7 +2,7 @@ extends Node3D
 
 const DRIVER_FILES := ["lingyun", "canglan", "chiyu", "shuanghua", "kaykit_rogue"]
 const CROWN_FILES := ["jade_pin", "gold_crown"]
-const HAIR_COLORS := ["262124", "1d283b", "45211d", "ccd7e2", "30223e"]
+const HAIR_COLORS := ["393248", "253659", "813432", "dbdef4", "42304c"]
 const TRIM_COLORS := ["f5f2eb", "d8e8f2", "f5dfd5", "e6f2f5", "fff1d7"]
 const GOLD_COLOR := Color("d1a45c")
 const SKIN_COLOR := Color("f4c7a1")
@@ -32,6 +32,8 @@ var wind_phase := 0.0
 var wind_side := 0.0
 var flinch := 0.0
 var has_tree := false
+var identity := 0
+var face: ShaderMaterial
 
 
 static func driver_path(driver: int) -> String:
@@ -43,6 +45,7 @@ static func crown_path(helmet: int) -> String:
 
 
 func setup_from_scene(scene_root: Node3D, driver: int, helmet: int, paint: String, ghost: bool):
+	identity = driver
 	root_node = scene_root
 	add_child(root_node)
 	skeleton = root_node.find_child("*", true, false) as Skeleton3D
@@ -88,7 +91,7 @@ func apply_materials(driver: int, paint: String, ghost: bool):
 		"Mat_Robe_Primary": [Color(paint), 0.50, 0.0, true],
 		"Mat_Robe_Trim": [Color(TRIM_COLORS[d_idx]), 0.52, 0.0, true],
 		"Mat_Skin": [SKIN_COLOR, 0.62, 0.0, false],
-		"Mat_Hair": [Color(HAIR_COLORS[d_idx]), 0.36, 0.0, true],
+		"Mat_Hair": [Color(HAIR_COLORS[d_idx]), 0.62, 0.0, true],
 		"Mat_Metal_Gold": [GOLD_COLOR, 0.24, 0.56, true],
 		"Mat_Leather": [LEATHER_COLOR, 0.58, 0.0, false]
 	}
@@ -109,11 +112,17 @@ func apply_materials(driver: int, paint: String, ghost: bool):
 						coat.rim_enabled = true
 						coat.rim = 0.24
 						coat.rim_tint = 0.68
+					elif mat_name == "Mat_Skin" and tex:
+						face = ShaderMaterial.new()
+						face.shader = preload("res://src/visual/smile.gdshader")
+						face.set_shader_parameter("skin", tex)
+						mesh_inst.set_surface_override_material(s, face)
+						continue
 					elif mat_name == "Mat_Hair":
 						coat.rim_enabled = true
-						coat.rim = 0.34
-						coat.rim_tint = 0.54
-						coat.metallic_specular = 0.36
+						coat.rim = 0.20
+						coat.rim_tint = 0.83
+						coat.metallic_specular = 0.09
 					elif mat_name == "Mat_Metal_Gold":
 						coat.emission_enabled = true
 						coat.emission = GOLD_COLOR * 0.26
@@ -151,6 +160,7 @@ func attach_crown(helmet: int, ghost: bool):
 		return
 	crown_node = packed.instantiate()
 	socket.add_child(crown_node)
+	crown_node.position.y = 0.052
 	if ghost:
 		for node in crown_node.find_children("*", "MeshInstance3D", true, false):
 			node.transparency = 0.72
@@ -204,14 +214,14 @@ func setup_animation_tree():
 	has_tree = true
 
 
-func solve_grips(grip_left: Vector3, grip_right: Vector3):
+func solve_grips(grip_left: Vector3, grip_right: Vector3, wheel_angle := 0.0, standing := false):
 	if not skeleton:
 		return
-	_aim_arm(l_upper_idx, l_lower_idx, l_hand_idx, grip_left, -1.0)
-	_aim_arm(r_upper_idx, r_lower_idx, r_hand_idx, grip_right, 1.0)
+	_aim_arm(l_upper_idx, l_lower_idx, l_hand_idx, grip_left, -1.0, wheel_angle, standing)
+	_aim_arm(r_upper_idx, r_lower_idx, r_hand_idx, grip_right, 1.0, wheel_angle, standing)
 
 
-func _aim_arm(upper: int, lower: int, hand: int, target_world: Vector3, side: float):
+func _aim_arm(upper: int, lower: int, hand: int, target_world: Vector3, side: float, wheel_angle: float, standing: bool):
 	var target := skeleton.to_local(target_world)
 	var shoulder := skeleton.get_bone_global_pose(upper).origin
 	var arm := skeleton.get_bone_rest(lower).origin
@@ -219,14 +229,17 @@ func _aim_arm(upper: int, lower: int, hand: int, target_world: Vector3, side: fl
 	var direction := (target - shoulder).normalized()
 	var distance := clampf(shoulder.distance_to(target), absf(arm.length() - wrist.length()) + 0.001, arm.length() + wrist.length() - 0.001)
 	var reach := (arm.length_squared() - wrist.length_squared() + distance * distance) / (2 * distance)
-	var bend := Vector3(side * 0.55, -1, 0).slide(direction).normalized()
+	var bend := Vector3(side * 0.55 + 0.34 * wheel_angle, -1, 0)
+	if standing:
+		bend = Vector3(side * 0.32, -0.8, 0.86)
+	bend = bend.slide(direction).normalized()
 	var elbow := direction * reach + bend * sqrt(maxf(0, arm.length_squared() - reach * reach))
 	var parent := skeleton.get_bone_global_pose(skeleton.get_bone_parent(upper)).basis.get_rotation_quaternion()
 	var upper_rotation := Quaternion(arm.normalized(), elbow.normalized())
 	var lower_rotation := Quaternion(wrist.normalized(), (direction * distance - elbow).normalized())
 	skeleton.set_bone_pose_rotation(upper, parent.inverse() * upper_rotation)
 	skeleton.set_bone_pose_rotation(lower, upper_rotation.inverse() * lower_rotation)
-	skeleton.set_bone_pose_rotation(hand, lower_rotation.inverse())
+	skeleton.set_bone_pose_rotation(hand, lower_rotation.inverse() * Quaternion(Vector3.BACK, wheel_angle))
 
 
 func trigger_hit():
@@ -235,7 +248,7 @@ func trigger_hit():
 		anim_tree.set("parameters/hit_shot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 
-func update_pose(steer: float, speed: float, slip: float, nitro: bool, dt: float, grip_l := Vector3.ZERO, grip_r := Vector3.ZERO):
+func update_pose(steer: float, speed: float, slip: float, nitro: bool, dt: float, grip_l := Vector3.ZERO, grip_r := Vector3.ZERO, display_time := -1.0):
 	if has_tree:
 		anim_tree.set("parameters/steer_space/blend_position", clampf(steer, -1.0, 1.0))
 		if anim_tree.tree_root.has_node("boost_blend"):
@@ -255,12 +268,25 @@ func update_pose(steer: float, speed: float, slip: float, nitro: bool, dt: float
 	var lean_z := -clampf(slip * 0.19 + steer * 0.038, -0.15, 0.15) * smoothstep(4, 34, speed)
 	rotation.z = lerpf(rotation.z, lean_z, blend)
 	position.x = 0.74 * sin(rotation.z)
+	var idle := display_time >= 0
+	if face:
+		face.set_shader_parameter("gaze", 0.011 * sin(display_time * 0.75) if idle else -steer * 0.013)
+		face.set_shader_parameter("focus", 0.0 if idle else minf(1.0, absf(steer) * 0.62 + (0.72 if nitro else 0.0)))
+	if idle:
+		var breath := sin(display_time * 1.8)
+		var glance := sin(display_time * 0.75)
+		skeleton.set_bone_pose_rotation(chest_idx, base_poses[chest_idx] * Quaternion.from_euler(Vector3(0.034 * breath, -0.065 * glance, 0)))
+		skeleton.set_bone_pose_rotation(head_idx, base_poses[head_idx] * Quaternion.from_euler(Vector3(0.045 + 0.025 * breath, -0.29 * glance, 0.042 * cos(display_time * 0.75))))
 	if skeleton and skeleton.is_inside_tree() and grip_l != Vector3.ZERO and grip_r != Vector3.ZERO:
-		solve_grips(grip_l, grip_r)
+		var grip_axis := skeleton.global_basis.inverse() * (grip_r - grip_l)
+		solve_grips(grip_l, grip_r, atan2(grip_axis.y, grip_axis.x))
 	if skeleton and (hair_bones.size() or ribbon_bones.size()):
 		var wind := clampf(speed / 50.0, 0.0, 1.0)
+		if idle:
+			wind = 0.21 + 0.09 * sin(display_time * 1.3)
 		wind_phase = fmod(wind_phase + dt * (4.0 + 4.5 * wind), TAU * 10)
-		wind_side = lerpf(wind_side, (0.25 * steer - 0.52 * slip) * wind, 1.0 - exp(-dt * 7.0))
+		var crosswind := 0.055 * cos(display_time * 1.6) if idle else (0.25 * steer - 0.52 * slip) * wind
+		wind_side = lerpf(wind_side, crosswind, 1.0 - exp(-dt * 7.0))
 		var t := wind_phase
 		for k in hair_bones.size():
 			var idx := hair_bones[k]
@@ -285,3 +311,24 @@ func update_pose(steer: float, speed: float, slip: float, nitro: bool, dt: float
 			var b_idx := mesh_inst.find_blend_shape_by_name("blink")
 			if b_idx >= 0:
 				mesh_inst.set_blend_shape_value(b_idx, blink_val)
+
+
+func stand(time: float, spot: Vector3, dt: float):
+	update_pose(0, 0, 0, false, dt, Vector3.ZERO, Vector3.ZERO, time)
+	position = spot + Vector3.UP * 0.16
+	rotation.y = -0.52
+	var phase := time * (1.45 + identity * 0.08) + identity
+	var wave := smoothstep(0.56, 0.94, sin(phase * 0.49))
+	for leg in ["Left", "Right"]:
+		var upper := skeleton.find_bone(leg + "UpperLeg")
+		var lower := skeleton.find_bone(leg + "LowerLeg")
+		var foot := skeleton.find_bone(leg + "Foot")
+		var pitch := -1.61 if leg == "Left" else -1.5
+		skeleton.set_bone_pose_rotation(upper, Quaternion(Vector3.RIGHT, pitch))
+		skeleton.set_bone_pose_rotation(lower, Quaternion(Vector3.RIGHT, -0.94 - pitch))
+		skeleton.set_bone_pose_rotation(foot, Quaternion(Vector3.RIGHT, 0.94))
+	skeleton.set_bone_pose_rotation(spine_idx, Quaternion(Vector3.BACK, 0.018 * sin(phase)))
+	var hand := Vector3(-0.34, 0.58, 0.008).lerp(Vector3(-0.51 + 0.105 * sin(phase * 5), 1.65, -0.21), wave)
+	if identity in [1, 3]:
+		hand = Vector3(-0.25, 0.82, -0.11).lerp(Vector3(0.12, 1.2, -0.18), wave)
+	solve_grips(to_global(hand), to_global(Vector3(0.26, 0.70 + 0.02 * sin(phase), -0.128)), 0.0, true)

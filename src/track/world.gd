@@ -2,11 +2,20 @@ extends "res://src/visual/geometry.gd"
 
 const KartView = preload("res://src/kart/kart_view.gd")
 static var aggregate: ImageTexture
+static var roads := {}
+
+class Road:
+	var surface: ArrayMesh
+	var sections: Array[MultiMesh] = []
+
+
 var road_mat := ShaderMaterial.new()
 var snowy := false
+var coverage := 0.0
 var daylight := 0.0
 var pavilions := preload("res://src/track/pavilions.gd").new()
 var marks := MultiMesh.new()
+var rubber := ShaderMaterial.new()
 var mark_cursor := 0
 var contacts := {}
 var track
@@ -19,9 +28,11 @@ var tone: Color
 var weather_step := -1
 var precipitation: MultiMeshInstance3D
 var low_quality := false
+var weather_quality := -1
 var shadow_quality := -1
 var scenery := StandardMaterial3D.new()
-const RAILS := ["486f60", "8d4132", "5779a1", "854358", "937045", "293e71"]
+const HORIZONS := [preload("res://assets/world/karst.png"), preload("res://assets/world/celestial.png")]
+const RAILS := ["145044", "a52e21", "2d5385", "c12734", "af7125", "213d75"]
 const CAPS := ["adc4a0", "e7a364", "cfe7fc", "efbaba", "f5df99", "8fe3ec"]
 
 
@@ -43,8 +54,8 @@ func build(course):
 	var world := WorldEnvironment.new()
 	var sky := ShaderMaterial.new()
 	sky.shader = preload("res://src/visual/peaks.gdshader")
-	sky.set_shader_parameter("mountains", preload("res://assets/world/clouds.png"))
-	tone = Color(["fffaf3", "ffc1a2", "97b8eb", "ffdfdf", "ffefbe", "86a5da"][track.index])
+	sky.set_shader_parameter("mountains", HORIZONS[track.index / 3])
+	tone = Color(["fff6de", "ffac70", "9ecbff", "ffecdd", "fff0ce", "75bbff"][track.index])
 	sky.set_shader_parameter("tint", tone)
 	sky.set_shader_parameter("route", track.index)
 	sun.light_color = tone
@@ -53,15 +64,18 @@ func build(course):
 	env.sky.sky_material = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("cadfff")
-	env.ambient_light_energy = [0.49, 0.46, 0.43, 0.48, 0.46, 0.39][track.index]
+	env.ambient_light_energy = [0.43, 0.39, 0.37, 0.45, 0.52, 0.35][track.index]
 	env.fog_enabled = true
-	env.fog_density = 0.0022
+	env.fog_density = 0.0029
 	env.fog_light_color = tone
 	env.fog_sky_affect = 0.0
+	env.glow_intensity = 0.37
+	env.glow_bloom = 0.045
+	env.glow_hdr_threshold = 0.92
 	world.environment = env
 	add_child(world)
 	sun.rotation_degrees = Vector3(-48, [-38, 63, -65, 36, -25, 72][track.index], 0)
-	daylight = [0.39, 0.37, 0.24, 0.35, 0.43, 0.28][track.index]
+	daylight = [0.54, 0.54, 0.35, 0.51, 0.55, 0.37][track.index]
 	sun.light_energy = daylight
 	sun.shadow_blur = 1.6
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -72,15 +86,24 @@ func build(course):
 	scenery.metallic_specular = 0.08
 	build_road()
 	build_landmarks()
+	if track.index == 1:
+		var sea := MeshInstance3D.new()
+		sea.mesh = PlaneMesh.new()
+		sea.mesh.size = Vector2(1300,1300)
+		sea.position = Vector3(160,-3.7,0)
+		var tide := ShaderMaterial.new()
+		tide.shader = preload("res://src/visual/bay.gdshader")
+		sea.material_override = tide
+		sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(sea)
 	var trails := MultiMeshInstance3D.new()
 	marks.transform_format = MultiMesh.TRANSFORM_3D
+	marks.use_custom_data = true
 	marks.mesh = BoxMesh.new()
 	marks.instance_count = 512
 	marks.visible_instance_count = 0
 	trails.multimesh = marks
-	var rubber := StandardMaterial3D.new()
-	rubber.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rubber.albedo_color = Color("282a37a8")
+	rubber.shader = preload("res://src/visual/skid.gdshader")
 	trails.material_override = rubber
 	trails.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trails)
@@ -119,10 +142,13 @@ func weather(seconds: float, quality: int, eye := Vector3.ZERO):
 			precipitation.multimesh.visible_instance_count = count
 			precipitation.material_override.set_shader_parameter("seconds", seconds)
 	var step := int(seconds * 8)
-	if weather_step == step and low_quality == (quality == 0):
+	if weather_step == step and weather_quality == quality:
 		return
 	weather_step = step
-	low_quality = quality == 0
+	if weather_quality != quality:
+		weather_quality = quality
+		low_quality = quality == 0
+		env.glow_enabled = quality == 2
 	var night := 0.5 - 0.5 * cos(seconds * TAU / 150)
 	if track.index == 5:
 		night = 0.72 + night * 0.28
@@ -132,36 +158,53 @@ func weather(seconds: float, quality: int, eye := Vector3.ZERO):
 	if not snowy and not low_quality:
 		var storm_time := fposmod(seconds + track.index * 72 / TAU, 72.0)
 		flash = 1.0 - smoothstep(0.0, 0.45, absf(storm_time - 18.0))
-	var coverage := 0.0 if low_quality else intensity
+	coverage = 0.0 if low_quality else intensity
 	road_mat.set_shader_parameter("wet", 0.0 if snowy else coverage)
 	road_mat.set_shader_parameter("snow", coverage if snowy else 0.0)
 	sun.light_color = light
 	sun.light_energy = daylight * (1.0 - 0.31 * intensity - 0.2 * night + 0.32 * flash)
 	sun.rotation_degrees.x = -48 + 27 * night
-	env.fog_light_color = light
-	env.fog_density = 0.0022 + 0.004 * intensity
+	env.fog_light_color = Color(["a0cef1", "f29579", "5892d8", "eedbff", "ffe3bf", "335aba"][track.index]).lerp(light, 0.22)
+	env.fog_density = [0.0026,0.0027,0.0033,0.0029,0.0026,0.0036][track.index] + 0.004 * intensity
+	env.fog_sun_scatter = 0.14 * (1.0-night)
 	env.ambient_light_color = Color("cadfff").lerp(Color("8299d0"), night)
-	env.sky.sky_material.set_shader_parameter("tint", light.lerp(Color("96aabf"), 0.25 * intensity))
+	var sky_tint := light.lerp(Color("96aabf"), 0.25 * intensity)
+	road_mat.set_shader_parameter("sky_tint", sky_tint)
+	env.sky.sky_material.set_shader_parameter("tint", sky_tint)
 	env.sky.sky_material.set_shader_parameter("night", night)
 	env.sky.sky_material.set_shader_parameter("lightning", flash)
 
 
-func flush_scenery(cast_shadows := true):
+func attach_section(data: MultiMesh, cast_shadows: bool):
+	var obj := MultiMeshInstance3D.new()
+	obj.multimesh = data
+	if not cast_shadows:
+		obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if not data.mesh.surface_get_material(0):
+		obj.material_override = scenery
+	add_child(obj)
+
+
+func flush_scenery(road: Road = null):
 	for key in batches:
-		var obj := MultiMeshInstance3D.new()
 		var data := MultiMesh.new()
 		data.transform_format = MultiMesh.TRANSFORM_3D
 		data.use_colors = true
-		data.mesh = mesh_for(key)
+		var foliage: bool = key in ["pine", "crown", "grove"]
+		if foliage or key in ["boost", "firefly"]:
+			data.mesh = pavilions.scenery_mesh(key)
+		elif key in ["wheel", "cone", "ball", "shell", "box"]:
+			data.mesh = mesh_for(key)
+		else:
+			data.mesh = workshop(key)
 		data.instance_count = batches[key].size()
 		for i in data.instance_count:
 			data.set_instance_transform(i, batches[key][i][0])
 			data.set_instance_color(i, batches[key][i][1])
-		obj.multimesh = data
-		if not cast_shadows or key in ["ball", "cone", "shell"]:
-			obj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		obj.material_override = scenery
-		add_child(obj)
+		if road:
+			road.sections.append(data)
+		else:
+			attach_section(data, not foliage and key not in ["ball", "cone", "shell"])
 	batches.clear()
 
 
@@ -176,14 +219,15 @@ func near_tower(distance: float, side: int) -> bool:
 	return false
 
 
-func build_road():
+func bake_road() -> Road:
+	var result := Road.new()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_normal(Vector3.UP)
 	var chunk_steps := roundi(80.0 / track.step)
 	for i in track.points.size():
 		if i > 0 and i % chunk_steps == 0:
-			flush_scenery(false)
+			flush_scenery(result)
 		var s: float = i * track.step
 		var mid: float = s + track.step / 2
 		var y: float = track.height(mid)
@@ -194,15 +238,23 @@ func build_road():
 		var j: int = (i + 1) % track.points.size()
 		var b: Vector2 = track.points[j]
 		var edges := [-9.3, -8.15, -7.95, 7.95, 8.15, 9.3]
+		var from: Vector2 = track.sections[i]
+		var to: Vector2 = track.sections[j]
+		var narrow: bool = minf(from.y, to.y) < track.WIDTH
 		var curb: String = RAILS[track.index] if i % 4 < 2 else CAPS[track.index]
-		var colors := [curb, GOLD, ["91948d", "ac9582", "909fa7", "bca69f", "c0b280", "859cb0"][track.index], GOLD, curb]
+		if narrow:
+			curb = "ff722e" if i % 2 == 0 else "fff1c7"
+		var row_a := PackedVector3Array()
+		var row_b := PackedVector3Array()
+		for edge: float in edges:
+			var offset_a: float = from.x + edge + signf(edge) * (from.y - track.WIDTH)
+			var offset_b: float = to.x + edge + signf(edge) * (to.y - track.WIDTH)
+			row_a.append(v3(a + track.sides[i] * offset_a, track.heights[i]))
+			row_b.append(v3(b + track.sides[j] * offset_b, track.heights[j]))
+		var colors := [curb, GOLD, ["899899", "ac9582", "829fc9", "bfaaa8", "cfbfac", "6080be"][track.index], GOLD, curb]
 		for k in 5:
 			st.set_color(Color(colors[k]))
-			var p := v3(a + track.sides[i] * edges[k], track.heights[i])
-			var q := v3(b + track.sides[j] * edges[k], track.heights[j])
-			var r := v3(b + track.sides[j] * edges[k + 1], track.heights[j])
-			var t := v3(a + track.sides[i] * edges[k + 1], track.heights[i])
-			var corners := [p, q, r, t]
+			var corners := [row_a[k], row_b[k], row_b[k + 1], row_a[k + 1]]
 			for corner in [0, 1, 2, 0, 2, 3]:
 				st.set_uv(Vector2(edges[k + int(corner >= 2)], s + track.step if corner in [1, 2] else s))
 				st.add_vertex(corners[corner])
@@ -215,7 +267,7 @@ func build_road():
 		if track.in_shortcut(mid):
 			var lim: Vector2 = track.lateral_limits(mid)
 			var sc_side: int = track.shortcut.side
-			var outer: float = (lim.y if sc_side > 0 else -lim.x) + 1.16
+			var outer: float = (lim.y if sc_side > 0 else -lim.x) + track.KART_RADIUS
 			var deck_w: float = maxf(0.5, outer - track.WIDTH)
 			var deck_lat: float = sc_side * (track.WIDTH + deck_w * 0.5)
 			part(
@@ -228,23 +280,22 @@ func build_road():
 		if track.lip > 0 and mid < track.lip and mid > track.lip - 18:
 			part(v3(track.sample_at(mid), y + 0.035), Vector3(15, 0.04, 0.62), GOLD, "box", rot)
 		for side in [-1, 1]:
-			var rail_offset := 9.48
-			if track.in_shortcut(mid) and side == track.shortcut.side:
-				var lim: Vector2 = track.lateral_limits(mid)
-				rail_offset = (lim.y if side > 0 else -lim.x) + 1.64
-			var pt: Vector2 = track.sample_at(mid, rail_offset * side)
-			var length: float = track.sample_at(s, side * rail_offset).distance_to(
-				track.sample_at(s + track.step, side * rail_offset)
-			)
-			part(v3(pt, y + 0.08), Vector3(0.85, 0.48, length + 0.09), "65776d", "box", rot)
-			part(v3(pt, y + 0.89), Vector3(0.36, 0.23, length + 0.13), RAILS[track.index], "box", rot)
-			part(v3(pt, y + 0.56), Vector3(0.2, 0.43, length + 0.04), "536459", "box", rot)
-			part(v3(pt, y + 0.82), Vector3(0.395, 0.051, length), "bca77b", "box", rot)
-			part(v3(pt, y + 0.55), Vector3(0.255, 0.29, 0.29), "8d9b90", "box", rot + Vector3(PI / 4, 0, 0))
+			var edge_index := int(side > 0)
+			var margin: float = side * (track.KART_RADIUS + 0.48)
+			var start: Vector2 = a + track.sides[i] * (track.lateral_limits(s)[edge_index] + margin)
+			var end: Vector2 = b + track.sides[j] * (track.lateral_limits(s + track.step)[edge_index] + margin)
+			var pt := (start + end) * 0.5
+			var length := start.distance_to(end)
+			var rail_rot := Vector3(rot.x, -Vector2.UP.angle_to(end - start), 0)
+			part(v3(pt, y + 0.08), Vector3(0.85, 0.48, length + 0.09), CAPS[track.index], "box", rail_rot)
+			part(v3(pt, y + 0.89), Vector3(0.36, 0.23, length + 0.13), RAILS[track.index], "box", rail_rot)
+			part(v3(pt, y + 0.56), Vector3(0.2, 0.43, length + 0.04), RAILS[track.index], "box", rail_rot)
+			part(v3(pt, y + 0.82), Vector3(0.395, 0.051, length), "bca77b", "box", rail_rot)
+			part(v3(pt, y + 0.55), Vector3(0.255, 0.29, 0.29), GOLD, "box", rot + Vector3(PI / 4, 0, 0))
 			if i % 2 == 0:
-				part(v3(pt, y + 0.76), Vector3(0.52, 1.43, 0.52), "76867e", "box", rot)
+				part(v3(pt, y + 0.76), Vector3(0.52, 1.43, 0.52), RAILS[track.index], "box", rot)
 				part(v3(pt, y + 1.36), Vector3(0.61, 0.08, 0.61), GOLD, "box", rot)
-				part(v3(pt, y + 1.55), Vector3(0.64, 0.21, 0.64), CAPS[track.index], "box", rot)
+				part(v3(pt, y + 1.55), Vector3(0.64, 0.21, 0.64), "ff812f" if narrow else CAPS[track.index], "box", rot)
 			if i % 12 == (0 if side > 0 else 6) and not track.in_shortcut(mid) and not near_tower(mid, side):
 				pavilions.roadside(self, track.index, v3(pt, y), seg_basis, side, i / 6)
 			if i % 16 == 0 and not near_tower(mid, side):
@@ -277,9 +328,21 @@ func build_road():
 							v3(pt, y + 1.75 + h * 0.35) + seg_basis * Vector3(-side * 0.15, 0, z)
 						)
 						part(loc, Vector3(0.09, 1, 0.32), GOLD, "box", rot + Vector3(0.68 * h, 0, 0))
-	flush_scenery(false)
+	flush_scenery(result)
+	result.surface = st.commit()
+	return result
+
+
+func build_road():
+	# Only geometry is shared. Weather, shadows and race objects belong to each world.
+	var key := Vector2i(track.index, int(track.reversed))
+	if not roads.has(key):
+		roads[key] = bake_road()
+	var geometry: Road = roads[key]
+	for section in geometry.sections:
+		attach_section(section, false)
 	var road := MeshInstance3D.new()
-	road.mesh = st.commit()
+	road.mesh = geometry.surface
 	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if not aggregate:
 		var noise := RandomNumberGenerator.new()
@@ -293,6 +356,7 @@ func build_road():
 		aggregate = ImageTexture.create_from_image(grain)
 	road_mat.shader = preload("res://src/visual/flagstone.gdshader")
 	road_mat.set_shader_parameter("aggregate", aggregate)
+	road_mat.set_shader_parameter("mountains", HORIZONS[track.index / 3])
 	road_mat.set_shader_parameter("route", track.index)
 	road.material_override = road_mat
 	add_child(road)
@@ -321,39 +385,13 @@ func boost_strip(center: Vector3, frame: Basis, width: float):
 		var slope := (frame * Basis(Vector3.UP, -side * 0.36)).get_euler()
 		for lane in ([-4.4, 0.0, 4.4] if width > 10 else [0.0]):
 			var p := center + frame * Vector3(lane + side * 0.96, 0.06, 0)
-			part(p, Vector3(2.15, 0.045, 0.56), "93f5dc", "box", slope)
+			part(p, Vector3(2.15, 0.045, 0.56), "93f5dc", "boost", slope)
 			part(p + frame.z * 0.37, Vector3(2.15, 0.035, 0.10), GOLD, "box", slope)
 
 
 func gate(center: Vector3, rot: Vector3, sector: int):
 	var axis := Basis.from_euler(rot)
-	for side in [-1, 1]:
-		var pillar: Vector3 = center + axis.x * (side * 9.8)
-		part(pillar + Vector3.UP * 3.75, Vector3(1.04, 7.5, 1.04), "633321", "wheel", rot)
-		for h in [1.2, 5.7, 7.4]:
-			part(pillar + Vector3.UP * h, Vector3(1.27, 0.24, 1.27), GOLD, "wheel", rot)
-		part(pillar + Vector3.UP * 0.55, Vector3(1.56, 1.24, 1.56), "6c7871", "box", rot)
-		var lamp: Vector3 = center + axis * Vector3(side * 7.1, 5.66, 0)
-		part(lamp, Vector3(1.05, 1.47, 1.05), "be4831", "ball")
-		part(lamp, Vector3(0.68, 1.54, 0.68), GOLD, "wheel")
-		part(lamp - Vector3.UP * 1.0, Vector3(0.16, 0.61, 0.16), RED)
-		part(
-			center + axis * Vector3(side * 10.9, 8.28, 0),
-			Vector3(4.1, 0.48, 3.7),
-			DARK,
-			"box",
-			rot + Vector3(0, 0, side * 0.24)
-		)
-	part(center + Vector3.UP * 7, Vector3(22, 1.65, 0.96), DARK, "box", rot)
-	part(center + Vector3.UP * 6.12, Vector3(22.1, 0.16, 1.09), GOLD, "box", rot)
-	for layer in 4:
-		part(
-			center + Vector3.UP * (7.85 + layer * 0.25),
-			Vector3(20 - layer * 0.43, 0.3, 3.9 - layer * 0.86),
-			"2d504b",
-			"box",
-			rot
-		)
+	part(center, Vector3.ONE, "ffffff", "checkpoint", rot)
 	for i in sector:
 		part(
 			center + axis * Vector3((i - (sector - 1) * 0.5) * 1.48, 7, 0),
@@ -420,6 +458,7 @@ func prepare_grid(race, outfits: Array, ghost: bool, users := [], slot := 0, fla
 
 
 func sync(race, active: bool, ghost: PackedVector4Array, dt: float):
+	rubber.set_shader_parameter("elapsed", race.elapsed)
 	for rotor in pavilions.rotors:
 		rotor.rotation.z = race.elapsed * 0.48
 	for d in race.drivers:
@@ -436,12 +475,12 @@ func sync(race, active: bool, ghost: PackedVector4Array, dt: float):
 		k.rotation = Vector3(m.pitch, -m.travel - m.slip, 0)
 		var side := 0.0
 		if m.wall > 0:
-			side = (m.pos - track.sample_at(m.distance)).dot(track.tangent(m.distance).rotated(PI / 2))
-		k.drive(m, dt, active, side, d.slow > 0, d.unstable > 0)
+			side = (m.pos - track.sample_at(m.distance, track.road_at(m.distance).x)).dot(track.tangent(m.distance).rotated(PI / 2))
+		k.drive(m, dt, active, side, d.slow > 0, d.unstable > 0, coverage, snowy)
 		k.shield.visible = d.shield > 0 or d.safe > 0
 		if active:
 			if k.visible and m.drift and not m.airborne:
-				trace_wheels(d.id, k, m.distance)
+				trace_wheels(d.id, k, m.distance, race.elapsed)
 			else:
 				contacts.erase(d.id)
 	if ghost.size():
@@ -476,7 +515,7 @@ func sync_spills(traps: Dictionary):
 		part(Vector3.ZERO, Vector3(4.8, 0.08, 4.8), "975881", "wheel", Vector3.ZERO, node)
 
 
-func trace_wheels(id: int, kart: Node3D, distance: float):
+func trace_wheels(id: int, kart: Node3D, distance: float, elapsed: float):
 	var rear := kart.transform * Vector3(0, 0, 0.94)
 	if contacts.has(id) and rear.distance_squared_to(contacts[id][0]) < 0.36:
 		return
@@ -490,8 +529,9 @@ func trace_wheels(id: int, kart: Node3D, distance: float):
 		for i in [1, 2]:
 			var start: Vector3 = contacts[id][i]
 			var delta := points[i] - start
-			var axes := Basis.looking_at(delta).scaled_local(Vector3(0.34, 0.014, delta.length() + 0.08))
+			var axes := Basis.looking_at(delta).scaled_local(Vector3(0.34 * KartView.Motor.KART_SCALE, 0.014, delta.length() + 0.08))
 			marks.set_instance_transform(mark_cursor, Transform3D(axes, start + delta * 0.5))
+			marks.set_instance_custom_data(mark_cursor, Color(elapsed,0,0))
 			mark_cursor = (mark_cursor + 1) % marks.instance_count
 		marks.visible_instance_count = mini(marks.instance_count, marks.visible_instance_count + 2)
 	contacts[id] = points

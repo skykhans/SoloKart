@@ -5,7 +5,6 @@ var elapsed := 0.0
 var places := []
 var entries := []
 var title := ""
-var faces := {}
 
 
 func build(game, client = null):
@@ -57,23 +56,22 @@ func build(game, client = null):
 		kart.rig.anim_player.play("celebrate" if place.rank == 1 else "idle_breath")
 		kart.rig.anim_player.advance(0)
 		kart.rig.anim_player.pause()
-		for mesh in kart.rig.head_meshes:
-			var skin = mesh.get_surface_override_material(0)
-			if skin:
-				faces[mesh] = skin
-				var smile := ShaderMaterial.new()
-				smile.shader = preload("res://src/visual/smile.gdshader")
-				smile.set_shader_parameter("skin", skin.albedo_texture)
-				mesh.set_surface_override_material(0, smile)
 
 
 func celebrate(kart, rank: int):
 	var t := elapsed - 0.14 * (rank - 1)
 	var lift := smoothstep(0.0, 0.52, t)
-	var wave := sin(t * 7.0)
 	var rig = kart.rig
+	var wave := sin(t * (6.0 + rig.identity * 0.74))
 	var right := Vector3(0.45 + wave * 0.11, 1.83, -0.23)
 	var left := Vector3(-0.46, 1.78 + wave * 0.07, -0.23)
+	if rig.identity == 1:
+		right = Vector3(0.31, 1.73 + wave*0.15, -0.18)
+	elif rig.identity == 3:
+		left = Vector3(0, 1.2, -0.16)
+	elif rig.identity == 4:
+		right.x += wave * 0.18
+		left.x += wave * 0.16
 	var hand: Vector3 = kart.grip_right.global_position.lerp(rig.to_global(right), lift)
 	var other: Vector3 = kart.grip_left.global_position
 	if rank == 1:
@@ -81,8 +79,8 @@ func celebrate(kart, rank: int):
 	rig.solve_grips(other, hand)
 	for mesh in rig.head_meshes:
 		mesh.set_blend_shape_value(0, lift * (0.28 + 0.12 * wave))
-		if faces.has(mesh):
-			mesh.get_surface_override_material(0).set_shader_parameter("joy", lift * (1.0 if rank == 1 else 0.72))
+	if rig.face:
+		rig.face.set_shader_parameter("joy", lift * (1.0 if rank == 1 else 0.72))
 
 
 func frame(camera: Camera3D, dt: float):
@@ -91,18 +89,19 @@ func frame(camera: Camera3D, dt: float):
 	for i in entries.size():
 		celebrate(entries[i], places[i].rank)
 	var wide := smoothstep(1.35, 2.8, elapsed)
-	var focus: Vector3 = entries[0].position + Vector3.UP * 1.53
+	var winner: Node3D = entries[0]
+	var focus := winner.to_global(Vector3.UP * 1.56)
 	camera.fov = 40
-	camera.position = (focus + Vector3(0.10, 0.22, 2.15)).lerp(
+	camera.position = (focus + Vector3(0.10, 0.22, 2.15) * winner.scale.y).lerp(
 		position + Vector3(1.6 * cos(elapsed * 0.56), 5.9, 14.5), wide
 	)
 	camera.look_at(focus.lerp(position + Vector3.UP * 2.15, wide))
 
 
 func dismiss():
-	for mesh in faces:
-		mesh.set_surface_override_material(0, faces[mesh])
 	for kart in entries:
+		if kart.rig.face:
+			kart.rig.face.set_shader_parameter("joy", 0.0)
 		for mesh in kart.rig.head_meshes:
 			mesh.set_blend_shape_value(0, 0)
 		kart.chassis.rotation.y = 0

@@ -203,7 +203,7 @@ func receive(id: int, msg: Array):
 				or msg.size() < 3
 				or msg[1] != serial
 				or not msg[2] is PackedFloat32Array
-				or msg[2].size() < 4 + race.drivers.size() * (Room.FIELDS.size() + 6)
+				or not Room.valid_size(race, msg[2].size())
 				or msg[2][0] <= frame
 			):
 				return
@@ -216,7 +216,7 @@ func receive(id: int, msg: Array):
 			if slot >= 0 and countdown == 0:
 				race.tick_number = roundi(race.elapsed * 120)
 				race.replay.capture(race)
-				predict(int(values[4 + slot * (Room.FIELDS.size() + 6) + 5]))
+				predict(int(values[Room.driver_offset(slot) + Room.ACK]))
 			for d in race.drivers:
 				offsets[d.id] -= d.car.pos
 				if offsets[d.id].length() > 6:

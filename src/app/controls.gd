@@ -124,9 +124,11 @@ func label(i: int) -> String:
 static func stick_turn(axis: float, sensitivity: int, deadzone: int) -> float:
 	var threshold := deadzone * 0.01
 	var travel := maxf(0, absf(axis) - threshold) / (1.0 - threshold)
-	return signf(axis) * pow(travel, 10.0 / sensitivity)
+	# Soften small corrections near the deadzone without delaying full countersteer.
+	var response := pow(travel, 10.0 / sensitivity)
+	return signf(axis) * response * lerpf(0.68, 1.0, smoothstep(0, 0.45, travel))
 
 
 func steering(sensitivity: int, deadzone: int) -> float:
-	var turn := stick_turn(Input.get_joy_axis(pad_device, JOY_AXIS_LEFT_X), sensitivity, deadzone)
-	return turn if turn else Input.get_axis("left", "right")
+	var keyboard := Input.get_axis("left", "right")
+	return keyboard if keyboard else stick_turn(Input.get_joy_axis(pad_device, JOY_AXIS_LEFT_X), sensitivity, deadzone)

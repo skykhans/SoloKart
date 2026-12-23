@@ -4,6 +4,9 @@ const RELIC_IDS := [
 	0, 29, 30, 31, 16, 17, 18, 19, 20, 21, 34, 10, 13, 12, 36, 11,
 	14, 15, 23, 24, 25, 26, 27, 28, 32, 33, 35, 37, 38, 39, 45, 46
 ]
+const COURSES = preload("res://assets/ui/courses.png")
+const ACCENTS := ["97efae", "ffb974", "a2eaff", "ffafc3", "ffdf91", "a2acff"]
+var reward_time := 0.0
 const HOME = preload("res://assets/ui/home.png")
 const CLOUD_PANEL = preload("res://assets/ui/cloud_panel.png")
 const SEALS = preload("res://assets/ui/seals.png")
@@ -166,7 +169,10 @@ const SYMBOL := {
 }
 var mouse_mode := false
 var pointer := Vector2.ZERO
-var focus_until := 0
+var focus_until := 0:
+	set(value):
+		focus_until = value
+		queue_redraw()
 var tooltip := ""
 var anchor := Vector2.ZERO
 const CLOUD := Color("f3fafff5")
@@ -183,9 +189,9 @@ const RULE := Color("77a6b775")
 const BLUE := Color("07677b")
 const INK := Color("122f48")
 const DIM := Color("496375")
-const NIGHT := Color("0b263de6")
-const GILT := Color("ffda89")
-const JADE := Color("74f3de")
+const NIGHT := Color("09233bea")
+const GILT := Color("ffda91")
+const JADE := Color("71f1da")
 const MIST := Color("c7e5f1")
 const TITLES := {
 	"onboard": "创建车手",
@@ -265,6 +271,7 @@ func style_input(field: LineEdit, sz := 19):
 
 
 func layout():
+	queue_redraw()
 	var viewport := get_viewport_rect().size
 	var factor: float = game.cfg.ui_scale * 0.1
 	# Keep the full driving HUD inside the safe area. Compact menus have more room.
@@ -298,6 +305,21 @@ func _diamond(center: Vector2, r: float, color: Color):
 		[center + Vector2(0, -r), center + Vector2(r, 0), center + Vector2(0, r), center + Vector2(-r, 0)],
 		color
 	)
+
+
+func cloud_scroll(origin: Vector2, side: float, tint: Color):
+	for k in 3:
+		var p := origin + Vector2(side*(k*19), k%2*3)
+		draw_arc(p, 7+k%2*5, PI, TAU, 16, tint, 1.5, true)
+	draw_line(origin + Vector2(-side*16,5), origin + Vector2(side*54,5), tint, 1.2, true)
+
+
+func course_art(route: int, area: Rect2):
+	var size := COURSES.get_size()/Vector2(3,2)
+	var crop := Vector2(size.x-8, (size.x-8)*area.size.y/area.size.x)
+	var source := Rect2(Vector2(route%3,route/3)*size+(size-crop)*0.5,crop)
+	draw_texture_rect_region(COURSES,area,source)
+	draw_rect(area,Color(ACCENTS[route]),false,2,true)
 
 
 func frame(x: float, y: float, w: float, h: float):
@@ -395,35 +417,46 @@ func stamp(t):
 	return "%02d:%02d.%03d" % [ms / 60000, (ms / 1000) % 60, ms % 1000]
 
 
-func map_point(p, center, zoom):
-	return center + (p - Vector2(165, 35)) * zoom
-
-
-func minimap(track, center, zoom, live):
-	var key := Vector4(track.index, center.x, center.y, zoom)
+func minimap(track, center: Vector2, live: bool) -> Transform2D:
+	var key := Vector2i(track.index, int(live))
 	if not maps.has(key):
+		var bounds := Rect2(track.points[0], Vector2.ZERO)
+		for p in track.points:
+			bounds = bounds.expand(p)
+		var size := Vector2(126, 118) if live else Vector2(304, 174)
+		var zoom := minf(size.x / bounds.size.x, size.y / bounds.size.y)
+		var projection := Transform2D(0, Vector2.ONE * zoom, 0, center - bounds.get_center() * zoom)
 		var path := PackedVector2Array()
 		for i in range(0, track.points.size(), 4):
-			path.append(map_point(track.points[i], center, zoom))
+			path.append(projection * track.points[i])
 		path.append(path[0])
-		maps[key] = path
-	var route: PackedVector2Array = maps[key]
+		var narrow: Array[PackedVector2Array] = []
+		for bend: Vector2 in track.bends:
+			var segment := PackedVector2Array()
+			for j in range(-4, 5):
+				segment.append(projection * track.sample_at(bend.x + j * 8.0))
+			narrow.append(segment)
+		maps[key] = [projection, path, narrow]
+	var transform_2d: Transform2D = maps[key][0]
+	var route: PackedVector2Array = maps[key][1]
 	draw_polyline(route, Color("447089"), 8 if live else 11, true)
 	draw_polyline(route, Color("e1fafc"), 4 if live else 6, true)
-	var start: Vector2 = map_point(Vector2.ZERO, center, zoom)
+	for segment in maps[key][2]:
+		draw_polyline(segment, Color("ff9747"), 4 if live else 6, true)
+	var start: Vector2 = transform_2d.origin
 	draw_line(start - Vector2(8, 0), start + Vector2(8, 0), GILT, 4)
 	if not live:
 		for part in [0.16, 0.41, 0.66, 0.91]:
 			var dist: float = part * track.length_m
-			var pos: Vector2 = map_point(track.sample_at(dist), center, zoom)
+			var pos: Vector2 = transform_2d * track.sample_at(dist)
 			var f: Vector2 = track.tangent(dist)
 			draw_colored_polygon([pos + f * 7, pos + f.rotated(2.2) * 8, pos + f.rotated(-2.2) * 8], SKY)
-		return
+		return transform_2d
 	var r = game.race
 	for d in r.drivers:
 		if d.id == game.watch or d.finish:
 			continue
-		var p = map_point(d.car.pos, center, zoom)
+		var p = transform_2d * d.car.pos
 		var tint := (
 			(Color("56b4e9") if r.teams and d.id % 2 == game.watch % 2 else Color("e69f00"))
 			if game.cfg.colorblind
@@ -432,10 +465,11 @@ func minimap(track, center, zoom, live):
 		draw_circle(p, 4, CLOUD)
 		draw_circle(p, 3, tint)
 	var m = r.drivers[game.watch].car
-	var pos = map_point(m.pos, center, zoom)
+	var pos = transform_2d * m.pos
 	var f: Vector2 = m.forward()
 	draw_circle(pos, 8, CLOUD)
 	draw_colored_polygon([pos + f * 8, pos + f.rotated(2.25) * 6, pos + f.rotated(-2.25) * 6], BLUE)
+	return transform_2d
 
 
 func draw_standings(online):
@@ -547,7 +581,14 @@ func home_button(i: int):
 	else:
 		if active:
 			box(rect.position.x, rect.position.y, rect.size.x, rect.size.y, Color("22506a"), 10, GILT)
-		seal(i, center - Vector2(0, 13), 66 if active else 60)
+		var medallion := center - Vector2(0, 13)
+		draw_circle(medallion, 31, Color("123f54"), true, -1, true)
+		draw_arc(medallion, 32, -2.94, -0.20, 32, GILT if active else RULE, 1.5, true)
+		if active:
+			var turn := Time.get_ticks_msec() * 0.003
+			for j in 2:
+				_diamond(medallion+Vector2.from_angle(turn+j*PI)*32, 3.4, GILT)
+		seal(i, medallion, 64 if active else 58)
 		text(center.x, center.y + 37, game.rows[i], 16, GILT if active else Color.WHITE, true)
 	if active and (hover or Time.get_ticks_msec() < focus_until):
 		tooltip = "切换到账号登录，单机进度独立保存" if i == 1 and game.account.offline else HOME_HINTS[i]
@@ -648,9 +689,14 @@ func _draw():
 		var y := anchor.y - 58 if anchor.y > 72 else anchor.y + 24
 		frame(x - width * 0.5, y, width, 36)
 		text(x, y + 24, tooltip, 16, EMPHASIS, true)
-	if game.profile.error or game.notice_time > 0:
-		var msg: String = game.profile.error if game.profile.error else game.notice
+	if game.waiting_to_quit or game.profile.error or game.notice_time > 0:
+		var msg: String = "正在同步云存档，完成后退出…" if game.waiting_to_quit else (game.profile.error if game.profile.error else game.notice)
 		var nw := text_width(msg, 17) + 44
+		if reward_time > 0:
+			var phase := 1.0 - reward_time/1.4
+			for j in 24:
+				var offset := Vector2.from_angle(TAU*j/24.0)*Vector2(nw*0.45+phase*120,32+phase*77)
+				_diamond(Vector2(640,629)+offset, (1.0-phase)*(5+j%3), JADE if j%2 else GILT)
 		frame(640 - nw * 0.5, 606, nw, 46)
 		text(640, 635, msg, 17, EMPHASIS, true)
 
@@ -902,6 +948,8 @@ func menus():
 		box(32, 30, width, 616, NIGHT, 16, Color("a6cbd8"))
 		draw_texture_rect(LOGO, Rect2(54, 36, 288, 96), false)
 		divider(54, 342, 550)
+		for side in [-1,1]:
+			cloud_scroll(Vector2(198+side*58,544),side,Color(GILT,0.56))
 		var model: String = g.Motor.MODELS[c.model].title
 		var nameplate: String = g.Profile.DRIVERS[c.driver]
 		var w := text_width(model, 18) + text_width(nameplate, 27, title_font) + 88
@@ -1067,21 +1115,21 @@ func _draw_track_panel(g, practice: bool):
 	var track = g.world.track
 	var x := 880
 	var center := Vector2(1064, 464)
-	var zoom := 0.40
-	box(x, 300, 368, 354, NIGHT, 14, RULE)
+	box(x, 146, 368, 508, NIGHT, 14, RULE)
+	course_art(track.index,Rect2(x+10,156,348,144))
 	text(x + 22, 343, track.title(), 30, Color.WHITE, false, 0, title_font)
-	text(x + 264, 341, "%.2f km" % (track.length_m / 1000), 17, GILT)
+	text(x + 256, 341, "%.2f km" % (track.length_m / 1000), 17, GILT)
 	divider(x + 22, 1226, 358)
 	for i in range(-6, 7):
 		for j in range(-3, 4):
 			draw_circle(center + Vector2(i, j) * 24, 1.2, Color(MIST, 0.20))
-	minimap(track, center, zoom, false)
-	var dot: Vector2 = map_point(track.sample_at(g.preview_distance), center, zoom)
+	var projection := minimap(track, center, false)
+	var dot: Vector2 = projection * track.sample_at(g.preview_distance)
 	draw_circle(dot, 12, Color(GILT, 0.30))
 	draw_circle(dot, 8, INK)
 	draw_circle(dot, 6, GILT)
 	if practice:
-		var gate_pos: Vector2 = map_point(track.sample_at(g.training_start()), center, zoom)
+		var gate_pos: Vector2 = projection * track.sample_at(g.training_start())
 		draw_circle(gate_pos, 10, BLUE)
 		draw_circle(gate_pos, 6, JADE)
 		text(1064, 594, g.Academy.DRILLS[g.drill] + "  ·  " + ("手动油门" if g.drill else "不限圈数，完整圈计时"), 16, JADE, true)
@@ -1095,8 +1143,9 @@ func _draw_track_panel(g, practice: bool):
 			"个人最佳   " + stamp(g.profile.best()),
 			("继续杯赛" if c.cup else "巡回杯") + "   /   第 %d 站，共 3 站" % [track.index + 1]
 		]
-		text(1064, 594, g.Session.MODES[c.mode], 17, JADE, true)
-		text(1064, 628, rules[c.mode], 16, Color.WHITE, true)
+		text(1064, 582, track.DIFFICULTY[track.index] + "  ·  " + track.FEATURES[track.index], 17, JADE, true)
+		text(1064, 607, "橙色窄弯 %d 处    最窄 %d 米" % [track.bends.size(), track.MIN_WIDTH[track.index]], 15, Color("ffb670"), true)
+		text(1064, 633, rules[c.mode], 16, Color.WHITE, true)
 
 
 func _loading_status(client) -> String:
@@ -1110,12 +1159,28 @@ func _race_intro(r, g):
 	var area := Rect2(-position / scale, get_viewport_rect().size / scale)
 	draw_rect(Rect2(area.position, Vector2(area.size.x, 42 - area.position.y)), NIGHT)
 	draw_rect(Rect2(area.position.x, 616, area.size.x, area.end.y - 616), NIGHT)
-	draw_rect(Rect2(44, 641, 4, 56), GILT)
+	course_art(r.track.index,Rect2(474,625,332,86))
+	draw_rect(Rect2(44, 641, 4, 56), Color(ACCENTS[r.track.index]))
 	text(68, 665, r.track.title(), 34, Color.WHITE, false, 0, title_font)
 	text(68, 695, "%s    /    %d 圈    /    %.2f km" % [mode, r.goal, r.track.length_m / 1000], 16, JADE)
 	var loading: bool = g.online.client != null and g.online.client.frame < 0
 	text(640, 28, _loading_status(g.online.client) if loading else "距离发车    %d" % ceili(g.countdown), 17, GILT, true)
 	text(1146, 675, "按 A 跳过镜头" if g.controls.pad else "按 Enter 跳过镜头", 16, Color.WHITE, true)
+
+
+func spray_meter(m):
+	var second: bool = m.follow_up > 0
+	var total: float = m.FOLLOW_TIME if second else m.spray_window()
+	var window: float = m.DOUBLE_WINDOW if second else total
+	var left: float = m.follow_up if second else m.mini_window
+	var start := 556.0 + 168.0 * (1.0 - window / total)
+	var width: float = 168.0 * m.PERFECT_TIME / total
+	var cursor_x := 556.0 + 168.0 * clampf(1.0 - left / total, 0, 1)
+	box(550, 641, 180, 17, NIGHT, 8)
+	draw_rect(Rect2(556, 647, 168, 5), RULE)
+	draw_rect(Rect2(start, 647, 724 - start, 5), JADE)
+	draw_rect(Rect2(start, 645, width, 9), GILT)
+	draw_line(Vector2(cursor_x, 642), Vector2(cursor_x, 657), Color.WHITE, 3)
 
 
 func driving():
@@ -1204,7 +1269,7 @@ func driving():
 	var angle: bool = g.cfg.angle_hud and r.mode != r.PRACTICE
 	var map_h := 148 + 30 * (int(angle) + int(g.cfg.streak_hud))
 	box(1106, 18, 156, map_h, NIGHT, 10, RULE)
-	minimap(r.track, Vector2(1184, 92), 0.26, true)
+	minimap(r.track, Vector2(1184, 92), true)
 	if angle:
 		text(1184, 182, "滑角   %+.1f°" % rad_to_deg(m.slip), 16, JADE, true)
 	if g.cfg.streak_hud:
@@ -1225,16 +1290,30 @@ func driving():
 		keycap(72, 646, 24, g.controls.label(5), BLUE, 12)
 		for i in 2:
 			var filled: bool = i < m.tanks
-			box(164 + i * 34, 650, 28, 16, JADE if filled else Color("30516a"), 4, Color.WHITE if filled else RULE)
-		progress_bar(34, 682, 194, 9, m.charge, JADE)
-	box(1074, 622, 188, 80, NIGHT, 10, RULE)
+			var gem := Vector2(176+i*36,657)
+			_diamond(gem, 15, GILT if filled else RULE)
+			_diamond(gem, 12, JADE if filled else INK)
+			if filled:
+				_diamond(gem, 6, Color.WHITE)
+		progress_bar(34, 680, 194, 11, m.charge, JADE)
+		for j in range(1,10):
+			var x := 34 + j*19.4
+			draw_line(Vector2(x,680),Vector2(x-3,691),NIGHT,1.6,true)
 	var speed := roundi(absf(m.speed) * 3.6)
-	text(1144, 676, "%03d" % speed, 48, JADE if m.nitro else Color.WHITE, true)
-	text(1196, 674, "km/h", 16, GILT)
-	for i in 16:
-		var base := Vector2(1088 + i * 10, 692)
-		var tint := GILT if i >= 12 else JADE
-		draw_line(base, base + Vector2(4, -8), tint if speed > i * 15 else Color(MIST, 0.27), 6, true)
+	var hub := Vector2(1169,618)
+	var sweep := PI * 1.19
+	var start_angle := PI*0.905
+	var ratio := clampf(speed/240.0,0.0,1.0)
+	draw_circle(hub, 86, NIGHT, true, -1, true)
+	draw_arc(hub,82,0,TAU,96,Color(GILT,0.55),1.5,true)
+	draw_arc(hub,71,start_angle,start_angle+sweep,64,RULE,6,true)
+	draw_arc(hub,71,start_angle,start_angle+sweep*ratio,64,GILT if m.nitro else JADE,6,true)
+	for j in 25:
+		var ray := Vector2.from_angle(start_angle+sweep*j/24.0)
+		draw_line(hub+ray*78,hub+ray*(61 if j%4==0 else 67),GILT if j>=18 else MIST,2,true)
+	_diamond(hub + Vector2.from_angle(start_angle+sweep*ratio)*71,5.5,Color.WHITE)
+	text(hub.x, hub.y+16, "%03d" % speed, 46, JADE if m.nitro else Color.WHITE, true)
+	text(hub.x, hub.y+42, "km/h", 15, GILT, true)
 	var hint := ""
 	if g.countdown > 0:
 		hint = "最后 0.32 秒按住油门起步 · 最后 0.14 秒完美起步"
@@ -1288,11 +1367,9 @@ func driving():
 		var width := text_width(hint, 16) + 44
 		pill(640 - width * 0.5, 664, width, 38, hint, GILT, NIGHT, 16)
 	if m.drift and m.drag_hold > 0:
-		progress_bar(558, 650, 164, 10, m.drag_hold / m.DRAG_TIME, AMBER)
+		progress_bar(558, 650, 164, 10, m.drag_hold / m.DRAG_TIME, JADE)
 	elif m.follow_up or m.mini_window:
-		var window: float = m.spray_window()
-		var ratio: float = m.follow_up / 0.46 if m.follow_up else m.mini_window / window
-		progress_bar(558, 650, 164, 10, ratio, AMBER if m.follow_up > m.DOUBLE_WINDOW else BLUE)
+		spray_meter(m)
 	if g.online.client and g.online.client.frame < 0:
 		centered_pill(88, 34, _loading_status(g.online.client), 16)
 	elif g.countdown > 0 or (r.elapsed < 0.65 and r.mode != r.PRACTICE):
@@ -1303,7 +1380,11 @@ func driving():
 		draw_arc(center, 43, 0, TAU, 72, RULE, 4, true)
 		var fraction: float = 1.0 - (ceilf(g.countdown) - g.countdown) if g.countdown > 0 else 1.0
 		draw_arc(center, 43, -PI / 2, TAU * fraction - PI / 2, 72, tone, 4, true)
-		text(640, 185, start, 39, tone, true)
+		var burst := smoothstep(0.62,1.0,fraction) if g.countdown>0 else 1.0-smoothstep(0,0.54,r.elapsed)
+		draw_arc(center,51+15*burst,0,TAU,64,Color(tone,0.78-0.65*burst),2,true)
+		for side in [-1,1]:
+			cloud_scroll(center + Vector2(side*(79+burst*25),0),side,tone)
+		text(640, 185+burst*3, start, 39+roundi(burst*8), tone, true)
 
 
 func awards():
@@ -1319,10 +1400,13 @@ func awards():
 		var x: float = [640, 330, 950][i]
 		var label_w := minf(text_width(place.label, 19), 184)
 		var left := x - (label_w + 76) * 0.5
+		var rise := 21.0*(1.0-smoothstep(0,0.37,scene.elapsed-(2.6 if i else 0.0)))
+		draw_set_transform(Vector2(0,rise))
 		frame(left, 536, label_w + 76, 54)
 		var rcol: Color = [EMPHASIS, Color("455c77"), Color("90452e")][mini(2, place.rank - 1)]
 		pill(left + 14, 548, 36, 30, str(place.rank), rcol, SLOT, 17, rcol)
 		draw_string(font, Vector2(left + 62, 570), place.label, HORIZONTAL_ALIGNMENT_LEFT, 184, 19, INK)
+		draw_set_transform(Vector2.ZERO)
 	var key := "A" if game.controls.pad else "Enter"
 	var hint_w := keycap_width(key, 14) + text_width("查看比赛成绩", 16) + 54
 	var hint_x := 640 - hint_w * 0.5
@@ -1449,7 +1533,9 @@ func results():
 		text(cx, cy + 26, values[i], 20, GILT if not i else Color.WHITE, true)
 	draw_line(Vector2(stats_x + 188, 148), Vector2(stats_x + 188, 236), RULE, 1)
 	text(stats_x + 188, 271, stats, 15, JADE, true)
-	box(stats_x + 24, 294, card_w, 86, PANEL, 6, EDGE)
+	box(stats_x + 24, 294, card_w, 86, ACTIVE_FILL if celebrate else PANEL, 6, GOLD if celebrate else EDGE)
+	if celebrate:
+		cloud_scroll(Vector2(stats_x+276,318),1,Color(GOLD,0.82))
 	icon(10, Vector2(stats_x + 56, 314), 24, "金币")
 	text(stats_x + 80, 322, "金币  +%d" % g.profile.last_reward, 20, EMPHASIS)
 	text(stats_x + 44, 348, xp, 16, BLUE)

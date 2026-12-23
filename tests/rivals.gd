@@ -88,5 +88,11 @@ func _initialize():
 	guard.alert = 0.2
 	race.choose_item(guard, false)
 	assert(guard.shield > 0)
+	guard.shield = 0
+	guard.alert = 0
+	guard.item_delay = 0
+	guard.inventory = [1, 1]
+	race.choose_item(guard, false)
+	assert(guard.inventory == [1] and guard.shield > 0)
 	print("RIVALS PASS gap=", snappedf(gap, 0.001), " ", totals)
 	quit()

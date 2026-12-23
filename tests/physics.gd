@@ -21,6 +21,43 @@ func rolling(track, speed := 35.0) -> Motor:
 	return car
 
 
+func item_snapshot(track):
+	var room := Room.new("123456", 0, false)
+	room.mode = 1
+	room.users = ["pilot"]
+	room.bots = 7
+	room.begin(track, 42)
+	var race := room.race
+	var d := race.drivers[7]
+	d.gates = 19
+	d.inventory = [0, 5]
+	d.shield = 6
+	d.unstable = 1.6
+	d.car.drift = -1
+	d.car.spray = Motor.Spray.DRAG
+	d.car.tanks = 2
+	for flag in Room.FLAGS:
+		d.car.set(flag, true)
+	for i in [0, 15, 16, 26]:
+		race.boxes[i].timer = 2
+	race.traps[42] = {"pos": Vector2(1, 2), "height": 3.0}
+	var state := room.snapshot()
+	var size := var_to_bytes(["state", room.serial, state]).size()
+	print("8-car item packet with one trap: ", size, " bytes")
+	verify(size <= 1200 and Room.valid_size(race, state.size()), "item snapshot size")
+	verify(not Room.valid_size(race, state.size() - 1), "partial trap")
+	var remote := Room.create_race(track, 1, 1, 8)
+	Room.apply(remote, state)
+	var other := remote.drivers[7]
+	verify(other.gates == 19 and other.inventory == [0, 5] and other.shield == 6 and other.unstable == 1.6, "items")
+	verify(other.car.spray == d.car.spray and other.car.tanks == 2 and other.car.drift == -1, "motor flags")
+	for flag in Room.FLAGS:
+		verify(other.car.get(flag) and not remote.drivers[0].car.get(flag), flag)
+	for i in race.boxes.size():
+		verify((race.boxes[i].timer > 0) == (remote.boxes[i].timer > 0), "box visibility")
+	verify(remote.traps == race.traps, "traps")
+
+
 func handling(track):
 	var slow := rolling(track, 20)
 	var fast := rolling(track, 60)
@@ -66,7 +103,7 @@ func handling(track):
 
 	for graze in [true, false]:
 		var car := rolling(track)
-		car.pos = track.sample_at(0, track.WIDTH - 1.17)
+		car.pos = track.sample_at(0, track.WIDTH - Motor.RADIUS - 0.01)
 		car.travel += 0.07 if graze else 0.85
 		car.tanks = 1
 		car.tick(DT, track, 1, true, false, true, true)
@@ -102,10 +139,37 @@ func boost_timing(track):
 	verify(late.sprayed and not late.perfect, "late release still earns normal spray")
 
 
+func narrow_bends():
+	for route in Circuit.NAMES.size():
+		var track := Circuit.new(route)
+		var reverse := Circuit.new(route, true)
+		for bend in track.bends:
+			var s := bend.x
+			var road := track.road_at(s)
+			verify(is_equal_approx(road.y * 2, Circuit.MIN_WIDTH[route]), "minimum road width")
+			for offset in [-32, 0, 32]:
+				var limits := track.lateral_limits(s + offset)
+				var mirrored := reverse.lateral_limits(track.length_m - s - offset)
+				verify(limits.is_equal_approx(-Vector2(mirrored.y, mirrored.x)), "mirrored shoulder")
+			var car := Motor.new()
+			car.distance = s
+			car.recover(track)
+			verify(car.pos.is_equal_approx(track.sample_at(s, bend.y)), "recover in narrow lane")
+			for side in [-1, 1]:
+				var outside: Vector2 = track.sample_at(s) + track.tangent(s).rotated(PI / 2) * (bend.y + side * road.y)
+				verify(absf(track.wall_excess(outside, s).length() - Motor.RADIUS) < 0.001, "narrow barrier contact")
+		for marker in track.pads:
+			verify(track.road_at(marker).y == track.WIDTH, "full width boost strip")
+		verify(track.road_at(0).y == track.WIDTH, "full width starting grid")
+
+
 func shortcut_contacts():
 	for route in Circuit.NAMES.size():
 		for reverse in [false, true]:
 			var track := Circuit.new(route, reverse)
+			var entry := track.tangent(track.shortcut.start)
+			var exit := track.tangent(track.shortcut.end)
+			verify(entry.angle_to(exit) * track.shortcut.side > 0, track.title() + " shortcut on inside bend")
 			var race := Session.new(track, 0, 1, 1, 2, 0, Motor.DEFAULTS)
 			var s: float = track.shortcut.pad
 			var outward: Vector2 = track.tangent(s).rotated(PI / 2) * track.shortcut.side
@@ -117,7 +181,8 @@ func shortcut_contacts():
 			race.separate(race.drivers[0], race.drivers[1])
 			for d in race.drivers:
 				verify((d.car.pos - center).dot(outward) > track.WIDTH, "contact stays in shortcut")
-			verify(track.wall_excess(center + outward * 19, s).length() > 2, "outer barrier")
+			var edge: float = track.WIDTH + track.shortcut.extra
+			verify(absf(track.wall_excess(center + outward * edge, s).length() - Motor.RADIUS) < 0.001, "outer barrier")
 
 
 func race_lines(track):
@@ -142,14 +207,19 @@ func race_lines(track):
 	b.car.travel = -0.6
 	b.car.speed = 35
 	race.separate(a, b)
+	verify(a.car.bump == 0 and b.car.bump == 0, "clearance between smaller karts")
+	b.car.pos = a.car.pos + Vector2(2 * Motor.RADIUS - 0.05, 0)
+	race.separate(a, b)
 	verify(a.car.travel < 0 and a.car.travel >= -0.115 and a.car.bump > 0, "bounded flank impact")
 
 
 func _initialize():
+	narrow_bends()
 	shortcut_contacts()
 	var flat := Circuit.new(0)
 	race_lines(flat)
 	handling(flat)
+	item_snapshot(flat)
 	boost_timing(flat)
 	var angles := []
 	for model in [1, 0, 2]:
@@ -243,7 +313,7 @@ func _initialize():
 	verify(mirror.double_boost() and pilot.double_boost() and pilot.perfect == mirror.perfect, "predicted double boost")
 	verify(mirror.pos.distance_to(pilot.pos) < 0.001 and is_equal_approx(mirror.speed, pilot.speed), "predicted handling")
 	var rival := room.race.drivers[1].car
-	rival.pos = pilot.pos + pilot.forward() * 1.9
+	rival.pos = pilot.pos + pilot.forward() * (Motor.CONTACT_LENGTH - 0.1)
 	rival.altitude = pilot.altitude
 	room.race.separate(room.race.drivers[0], room.race.drivers[1])
 	Room.apply(remote, room.snapshot())
@@ -276,7 +346,7 @@ func _initialize():
 		for i in 200:
 			if not a.car.airborne:
 				break
-			a.car.tick(DT, ridge, 0.5 if lap == 0 else -0.25, true, false, true, false)
+			a.car.tick(DT, ridge, 0.8 if lap == 0 else -0.25, true, false, true, false)
 			verify(a.car.drift == 0 and a.car.charge == 0, "midair drift")
 			var gap := a.car.altitude - ridge.height(a.car.distance)
 			if gap > peak:

@@ -17,10 +17,20 @@ func run():
 	game.set_process(false)
 	var counts := {}
 	var times := PackedInt64Array()
+	var builds := [0, 0]
+	var geometry := {}
 	for i in 12:
 		game.cfg.route = i % game.Circuit.NAMES.size()
 		game.cfg.mode = 1
+		var start := Time.get_ticks_usec()
 		game.start()
+		# The first route is already loaded by the home screen.
+		if game.cfg.route != 0:
+			builds[i / 6] += Time.get_ticks_usec() - start
+		var key := Vector2i(game.cfg.route, 0)
+		if geometry.has(key):
+			assert(geometry[key] == game.Scenery.roads[key])
+		geometry[key] = game.Scenery.roads[key]
 		game.race.rng.seed = 47
 		game.back()
 		assert(game.page == "pause")
@@ -50,6 +60,7 @@ func run():
 		times.size()
 	)
 	print("Home nodes by route ", counts)
+	print("Start including grid, us for routes 1-5: first=", builds[0], " cached=", builds[1])
 	game.free()
 	print("PERFORMANCE PASS")
 	quit()

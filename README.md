@@ -1,18 +1,26 @@
 # SoloKart
 
-Godot 4.7.2 · GDScript · Windows x64 · 1.9.1
+Godot 4.7.2 · GDScript · Windows x64 · 1.12.0
 
-直接运行 `releases/1.9.1/windows/SoloKart.exe`，按 Enter 选择「单机试玩」。也可用 `SoloKart.exe -- --offline` 直接进入单机模式。无需账号、网络或 Node.js。首次可跳过引导，进入大厅后按 Enter 开赛。单机档案独立保存到 `user://practice_offline.cfg`，原试玩服务的 demo 数据保留在原目录，不自动导入。
+直接运行 `releases/1.12.0/windows/SoloKart.exe`，按 Enter 选择「单机试玩」。也可用 `SoloKart.exe -- --offline` 直接进入单机模式。无需账号、网络或 Node.js。首次可跳过引导，进入大厅后按 Enter 开赛。单机档案独立保存到 `user://practice_offline.cfg`，原试玩服务的 demo 数据保留在原目录，不自动导入。
 
 联机请在启动页注册或登录，也可从单机大厅选择「联机登录」。每版均在 `releases/版本号/` 中提供当前用户安装包 `-win64-Setup.exe` 和免安装包 `-win64.zip`，任选一个。自建服务器还需要 `-accounts.zip`。详见[游玩说明](tools/游玩说明.txt)和[服务端部署](tools/服务端部署.md)。
 
-1.7 加入稳态拖漂喷和专项训练。进阶与专家对手根据弯道规划氮气，部分车手争抢近路。计时、幽灵与排位赛道榜独立使用 `physics6`。
+1.7 加入稳态拖漂喷和专项训练。进阶与专家对手根据弯道规划氮气，部分车手争抢近路。
 
 1.8 为三款赛车增加车身与轮毂细节，车手随转向倾身。六张赛道各有路面纹理、沿途景物和光照，最佳滑角的青色火花也会出现在回放里。
 
 1.9 在大厅实时展示赛车和车手，选图时沿赛道飞行预览，发车前切换航拍和车手特写。比赛提供前后车秒差、可选滑角与连续喷射计数。结算可看个人统计和自动剪辑的精彩集锦。发动机随模拟转速变化，石板、木桥、冰面使用不同胎噪，最后一圈切换音乐编排。
 
+1.10 重绘六条赛道和弯道内侧的近路，选图时从特色弯前开始飞行预览。大厅、车库、发车特写、跟车与回放镜头拉远，赛车碰撞范围不变。计时赛成绩、幽灵、排位赛道榜和联机录像按 `physics7` 与旧路线分开保存。
+
+1.11 增加 26 处渐窄弯道。橙色路肩和小地图橙线标出收窄区，选图显示难度、窄弯数和最窄路宽。1.12 将赛车与车手统一缩至原尺寸的 62%，同步缩小车间碰撞与护栏接触范围。计时、幽灵、联机录像和排位赛道榜使用 `physics9`。
+
 五种 AI 风格分别侧重抢内线、提前制动、双喷与近路、防守和冒险走线。进阶、专家及联机补位 AI 会记录本场每段用时、横向位置及碰撞代价，后续圈优先参考代价较低的走线。换场后清空记录。
+
+退出时会等待云存档上传完成。本机设置不触发上传，云端刷新最佳成绩后只显示与成绩匹配的本地幽灵。重复进入同一方向的赛道可复用路面和路边景物，静止菜单按需重绘。
+
+跟车镜头会提前看向弯道，喷射时平滑拉远。喷射时间条标出完美时机，漂移声随滑角和车速变化。标准和精细画质下，后轮会随车速和天气扬起水雾或雪粉。
 
 ## 本机联机
 
@@ -23,7 +31,7 @@ node ./tools/accounts.mjs
 ```
 
 ```powershell
-./releases/1.9.1/windows/SoloKart.exe --headless -- --server
+./releases/1.12.0/windows/SoloKart.exe --headless -- --server
 ```
 
 启动客户端，保留默认账号服务地址 `http://127.0.0.1:29474`，注册并保存恢复码。进入「联机大厅」，连接 `127.0.0.1`，创建房间。第二个客户端用不同账号登录，输入六位房间码加入。所有玩家准备后开赛，也可设置 AI 补位。相同账号再次登录会使前一次登录失效。
@@ -46,9 +54,27 @@ node ./tools/accounts.mjs
 | `tools` | Windows 发布、账号服务与许可生成 |
 | `releases` | 分版本存放游戏程序、安装包、免安装压缩包和账号服务包 |
 
+## Blender 美术工程
+
+游戏运行时直接加载 GLB。使用 Blender 5.3 和 Godot 4.7 重建资源时，在项目根目录执行以下命令。`Workshop.blend` 是可编辑的组合展示工程，重建前请另存手改版本。
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P tools/driver_costume.py
+godot --headless --path . --script tools/build_characters.gd
+blender -b --factory-startup --python-exit-code 1 -P tools/workshop.py -- releases/1.12.0-art-preview/Workshop.blend
+godot --headless --path . --import
+```
+
+只改赛车或场景时可在 Blender 编辑模式下修改原网格。保留对象名、`Pigment` 顶点色及 `Surface` UV。车身白色区域用于更换涂装，车辆 UV 的两个分量分别控制粗糙度和金属度。使用以下命令从已编辑工程回导静态模型库，展示位置和重复实例会被排除。五位车手使用独立 GLB，服饰按骨骼局部坐标构建，修改后走上面的完整流程。
+
+```powershell
+blender -b releases/1.12.0-art-preview/Workshop.blend --python-exit-code 1 -P tools/workshop.py
+godot --headless --path . --import
+```
+
 ## 局域网
 
-先部署账号服务，确保对局服务能读取同一 `SOLOKART_ACCOUNTS` 目录。在服务器电脑的发行目录执行 `./SoloKart.exe --headless -- --server --bind=192.168.1.20`，将示例 IP 换成服务器的局域网地址。省略 `--bind` 仅监听本机。客户端在联机大厅输入同一地址。使用 UDP 29472，协议 SK19-1，适用于受信任的局域网。服务端与玩家端共用发行程序，服务端只启动网络与模拟。详细玩法、停止方法和档案位置见游玩说明。
+先部署账号服务，确保对局服务能读取同一 `SOLOKART_ACCOUNTS` 目录。在服务器电脑的发行目录执行 `./SoloKart.exe --headless -- --server --bind=192.168.1.20`，将示例 IP 换成服务器的局域网地址。省略 `--bind` 仅监听本机。客户端在联机大厅输入同一地址。使用 UDP 29472，协议 SK110-1，适用于受信任的局域网。服务端与玩家端共用发行程序，服务端只启动网络与模拟。详细玩法、停止方法和档案位置见游玩说明。
 
 服务端按 120 Hz 模拟，客户端每秒发送 60 次输入，服务器每秒发送 20 次状态。比赛由服务端裁定。回环测试覆盖 2、4、8 人，八车跑完一圈时按固定间隔跳过部分输入。实际跨机延迟、外网安全、长期并发容量还未验收。
 

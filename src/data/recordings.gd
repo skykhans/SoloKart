@@ -9,7 +9,7 @@ var folder := ""
 
 func directory(game) -> String:
 	return game.profile.path.get_base_dir().path_join("replays").path_join(
-		game.account.endpoint.sha256_text().left(10) + "_" + game.account.identity
+		game.account.endpoint.sha256_text().left(10) + "_" + game.account.identity + "_" + game.Motor.PHYSICS_VERSION
 	)
 
 

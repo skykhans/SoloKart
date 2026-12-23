@@ -72,11 +72,11 @@ func run():
 		elif goal == game.Academy.Drill.DRAG:
 			car.speed = 32
 			Input.action_press("gas")
-			Input.action_press("right")
+			Input.action_press("left")
 			Input.action_press("drift")
 			for i in 55:
 				if i == 10:
-					Input.action_release("right")
+					Input.action_release("left")
 				game._physics_process(STEP)
 			assert(car.drag_hold >= car.DRAG_TIME)
 			Input.action_release("drift")
@@ -92,26 +92,26 @@ func run():
 			assert("反打" in game.Academy.coach(goal, car, game.controls))
 		else:
 			car.speed = 26
-			Input.action_press("right")
+			Input.action_press("left")
 			Input.action_press("drift")
 			for i in 31:
 				game._physics_process(STEP)
-			Input.action_release("right")
+			Input.action_release("left")
 			if goal == game.Academy.Drill.DOUBLE:
-				Input.action_press("left")
+				Input.action_press("right")
 				for i in 14:
 					game._physics_process(STEP)
-				Input.action_release("left")
+				Input.action_release("right")
 			Input.action_release("drift")
 			Input.action_press("gas")
 			game._physics_process(STEP)
 			Input.action_release("gas")
 			if goal == game.Academy.Drill.CHAIN:
-				Input.action_press("left")
+				Input.action_press("right")
 				Input.action_press("drift")
 			for i in 31:
 				game._physics_process(STEP)
-			Input.action_release("left")
+			Input.action_release("right")
 			Input.action_release("drift")
 			Input.action_press("gas")
 			game._physics_process(STEP)

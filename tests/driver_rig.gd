@@ -100,11 +100,27 @@ func run():
 		kart.drive(motor, 1.0 / 60, true, 1.0)
 		assert(kart.rig.anim_tree.get("parameters/hit_shot/request") == AnimationNodeOneShot.ONE_SHOT_REQUEST_NONE)
 		var skel := kart.rig.skeleton
+		kart.pose(0.0, 0.0, 0.0, 0.0, false, 0.1, Vector2.ZERO, false, 0.0)
+		var facing := skel.get_bone_pose_rotation(kart.rig.head_idx)
+		kart.pose(0.0, 0.0, 0.0, 0.0, false, 0.1, Vector2.ZERO, false, 2.0)
+		assert(facing.angle_to(skel.get_bone_pose_rotation(kart.rig.head_idx)) > 0.2)
 		for turn in [-1.0, 0.0, 1.0]:
 			kart.pose(turn, 30.0, 0.2, 0.0, false, 1.1)
 			for pair in [[kart.rig.l_hand_idx, kart.grip_left], [kart.rig.r_hand_idx, kart.grip_right]]:
 				var hand := skel.to_global(skel.get_bone_global_pose(pair[0]).origin)
 				assert(hand.distance_to(pair[1].global_position) < 0.05, str(hand, pair[1].global_position))
+				var wrist := skel.global_basis * skel.get_bone_global_pose(pair[0]).basis
+				assert(wrist.x.normalized().dot(kart.yoke.global_basis.x.normalized()) > 0.99)
+		kart.pose(0, 10, 0, 0, false, 0.25)
+		assert(kart.aero.rotation.x < -0.4 and kart.tail.albedo_color.r > 1.0)
+		kart.pose(0, 30, 0, 0, true, 0.25)
+		assert(kart.aero.rotation.x > 0.12 and kart.tail.albedo_color == Color("4efaff"))
+		kart.rig.stand(1.5, Vector3.ZERO, 0.016)
+		assert(kart.rig.face.get_shader_parameter("skin") is Texture2D)
+		for foot in ["LeftFoot", "RightFoot"]:
+			var ankle := skel.get_bone_global_pose(skel.find_bone(foot)).origin
+			var height := kart.to_local(skel.to_global(ankle)).y
+			assert(height > 0.08 and height < 0.13, str(height))
 		kart.free()
 	print("DRIVER RIG PASS")
 	quit()

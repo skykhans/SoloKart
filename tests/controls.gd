@@ -52,8 +52,19 @@ func run():
 	game.hud.focus_until = 0
 	await process_frame
 	assert(game.hud.tooltip.is_empty())
+	var draws := [0]
+	var count_draw := func(): draws[0] += 1
+	game.hud.draw.connect(count_draw)
+	for i in 3:
+		await process_frame
+	assert(draws[0] == 0, "idle lobby should retain its HUD")
+	game.hud.draw.disconnect(count_draw)
 	choose("系统设置")
+	var first_fade: Tween = game.menu_fade
 	choose("画面设置")
+	assert(not first_fade.is_valid() and game.menu_fade.is_running())
+	await game.menu_fade.finished
+	assert(is_equal_approx(game.hud.modulate.a, 1))
 	await process_frame
 	assert(game.value("帧率上限") == "120" and Engine.max_fps == 60)
 	choose("画质")
@@ -80,6 +91,10 @@ func run():
 	choose("摇杆死区")
 	assert(game.value("摇杆死区") == "18%")
 	assert(game.controls.stick_turn(0.17, 10, 18) == 0)
+	assert(game.controls.stick_turn(0.25, 10, 0) < 0.25)
+	assert(is_equal_approx(game.controls.stick_turn(0.45, 10, 0), 0.45))
+	for i in 100:
+		assert(game.controls.stick_turn(i * 0.01, 10, 0) < game.controls.stick_turn((i + 1) * 0.01, 10, 0))
 	assert(game.controls.stick_turn(-1, 5, 18) == -1)
 	assert(game.controls.stick_turn(0.6, 5, 18) < game.controls.stick_turn(0.6, 15, 18))
 	choose("按键设置")

@@ -113,8 +113,10 @@ func _init(course, rule: int, laps: int, difficulty: int, count: int, model: int
 	order = drivers.duplicate()
 	if items:
 		for i in 9:
-			for lane in [-4, 0, 4]:
-				var s: float = (i + 0.6) * track.length_m / 9
+			var s: float = (i + 0.6) * track.length_m / 9
+			var road: Vector2 = track.road_at(s)
+			for slot in [-1, 0, 1]:
+				var lane: float = road.x + slot * minf(4, road.y - 1.6)
 				boxes.append({"pos": track.sample_at(s, lane), "height": track.height(s), "timer": 0.0})
 
 
@@ -251,7 +253,8 @@ func choose_item(d: Driver, straight: bool):
 					score = 3
 			1:
 				if d.shield <= 0 and d.protection <= 0:
-					score = 10 if d.alert > 0 else (1 if d.inventory.size() == 2 and d.ai.style != Planner.Style.GUARD else 0)
+					var spare: bool = d.inventory.size() == 2 and (d.ai.style != Planner.Style.GUARD or d.inventory[1 - i] == 1)
+					score = 10 if d.alert > 0 else int(spare)
 			2, 5:
 				for other in drivers:
 					if not enemy(d, other):
@@ -296,13 +299,14 @@ func drive_ai(d: Driver, dt: float):
 
 
 func separate(a: Driver, b: Driver):
-	if absf(a.car.altitude - b.car.altitude) > 1.8 or a.safe > 0 or b.safe > 0 or a.finish or b.finish:
+	if absf(a.car.altitude - b.car.altitude) > 1.8 * Motor.KART_SCALE or a.safe > 0 or b.safe > 0 or a.finish or b.finish:
 		return
 	var diff := b.car.pos - a.car.pos
-	if diff.length_squared() > 7.84:
+	var squared := diff.length_squared()
+	if squared > Motor.CONTACT_LENGTH * Motor.CONTACT_LENGTH:
 		return
-	var normal := diff.normalized() if diff.length_squared() > 0.0001 else Vector2.RIGHT
-	var dist := 2.32 + 0.47 * absf(normal.dot(a.car.forward())) - diff.length()
+	var normal := diff.normalized() if squared > 0.0001 else Vector2.RIGHT
+	var dist := lerpf(2 * Motor.RADIUS, Motor.CONTACT_LENGTH, absf(normal.dot(a.car.forward()))) - sqrt(squared)
 	if dist <= 0:
 		return
 	var impulse := maxf(0, (a.car.forward() * a.car.speed - b.car.forward() * b.car.speed).dot(normal)) * 0.48
